@@ -25,29 +25,29 @@ Note: GitHub's file browser shows the HTML source rather than rendering it, so u
 
 | Model | File |
 |---|---|
-| Bryant Park Lamp Standard | `bryant-park-lamp-viewer-v3.html` |
-| East River Ferry Drive, Greenpoint | `greenpoint-ferry-drive-v112.html` |
-| Kips Bay Setback Building | `kips-bay-building-viewer-v1.html` |
-| Long Island City Courthouse | `lic-courthouse-v19.html` |
-| Madison Square Garden | `msg-building-v18 (1).html` |
-| Madison Square Garden Tower (second Diana, 1893) | `msg-tower-v6-second-diana-1893 (1).html` |
-| Upper East Side, New Year's Eve (c. 2010 to 2014) | `ues-nye-viewer-v1.html` |
+| Bryant Park Lamp Standard | `bryant-park-lamp-viewer.html` |
+| East River Ferry Drive, Greenpoint | `greenpoint-ferry-drive.html` |
+| Kips Bay Setback Building | `kips-bay-building-viewer.html` |
+| Long Island City Courthouse | `lic-courthouse.html` |
+| Madison Square Garden | `msg-building.html` |
+| Madison Square Garden Tower (second Diana, 1893) | `msg-tower-second-diana-1893.html` |
+| Upper East Side, New Year's Eve (c. 2010 to 2014) | `ues-nye-viewer.html` |
 
 ### Québec
 
 | Model | File |
 |---|---|
-| Old Post Office & Champlain Monument, Québec City | `quebec_postoffice_viewer_v1.html` |
-| Saint-Jacques Steeple and Surroundings, Montréal | `saint-jacques-v2.html` |
-| Rue Sainte-Catherine at Night, Montréal | `ste-catherine-night-v2.html` |
-| Saint-Matthieu de Beloeil | `church-v7-viewer.html` |
+| Old Post Office & Champlain Monument, Québec City | `quebec_postoffice_viewer.html` |
+| Saint-Jacques Steeple and Surroundings, Montréal | `saint-jacques.html` |
+| Rue Sainte-Catherine at Night, Montréal | `ste-catherine-night.html` |
+| Saint-Matthieu de Beloeil | `church-viewer.html` |
 
 ### New England
 
 | Model | File |
 |---|---|
-| Building 300, Gateway Hills, Nashua NH | `building300_viewer_v3.html` |
-| Goessmann Laboratory, Three Eras | `goessmann-v10.html` |
+| Building 300, Gateway Hills, Nashua NH | `building300_viewer.html` |
+| Goessmann Laboratory, Three Eras | `goessmann.html` |
 
 ## Controls
 
