@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landmark CAD Viewers</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e2e0db; --accent:#2b5fd9; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151517; --card:#1f1f22; --ink:#ececee; --muted:#9a9aa0; --line:#2e2e33; --accent:#7aa2ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:48px 20px 64px; }
+  h1 { font-size:1.8rem; margin:0 0 4px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); margin:0 0 28px; }
+  h2 { font-size:0.8rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); margin:32px 0 10px; }
+  ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  a { display:block; background:var(--card); border:1px solid var(--line); border-radius:10px;
+      padding:14px 16px; text-decoration:none; color:inherit; transition:border-color .15s, transform .15s; }
+  a:hover, a:focus-visible { border-color:var(--accent); transform:translateY(-1px); outline:none; }
+  .t { font-weight:600; }
+  .f { color:var(--muted); font-size:0.85rem; font-family:ui-monospace, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Landmark CAD Viewers</h1>
+  <p class="sub">3D models of buildings and places. Click any entry to open its viewer.</p>
+
+  <h2>New York City</h2>
+  <ul>
+    <li><a href="bryant-park-lamp-viewer-v3.html"><div class="t">Bryant Park Lamp Standard</div><div class="f">bryant-park-lamp-viewer-v3.html</div></a></li>
+    <li><a href="greenpoint-ferry-drive-v112.html"><div class="t">East River Ferry Drive, Greenpoint</div><div class="f">greenpoint-ferry-drive-v112.html</div></a></li>
+    <li><a href="kips-bay-building-viewer-v1.html"><div class="t">Kips Bay Setback Building</div><div class="f">kips-bay-building-viewer-v1.html</div></a></li>
+    <li><a href="lic-courthouse-v19.html"><div class="t">Long Island City Courthouse</div><div class="f">lic-courthouse-v19.html</div></a></li>
+    <li><a href="msg-building-v18%20(1).html"><div class="t">Madison Square Garden</div><div class="f">msg-building-v18 (1).html</div></a></li>
+    <li><a href="msg-tower-v6-second-diana-1893%20(1).html"><div class="t">Madison Square Garden Tower (second Diana, 1893)</div><div class="f">msg-tower-v6-second-diana-1893 (1).html</div></a></li>
+    <li><a href="ues-nye-viewer-v1.html"><div class="t">Upper East Side, New Year's Eve (c. 2010 to 2014)</div><div class="f">ues-nye-viewer-v1.html</div></a></li>
+  </ul>
+
+  <h2>Québec</h2>
+  <ul>
+    <li><a href="quebec_postoffice_viewer_v1.html"><div class="t">Old Post Office &amp; Champlain Monument, Québec City</div><div class="f">quebec_postoffice_viewer_v1.html</div></a></li>
+    <li><a href="saint-jacques-v2.html"><div class="t">Saint-Jacques Steeple and Surroundings</div><div class="f">saint-jacques-v2.html</div></a></li>
+    <li><a href="ste-catherine-night-v2.html"><div class="t">Rue Sainte-Catherine at Night</div><div class="f">ste-catherine-night-v2.html</div></a></li>
+    <li><a href="church-v7-viewer.html"><div class="t">Saint-Matthieu de Beloeil</div><div class="f">church-v7-viewer.html</div></a></li>
+  </ul>
+
+  <h2>New England</h2>
+  <ul>
+    <li><a href="building300_viewer_v3.html"><div class="t">Building 300, Gateway Hills, Nashua NH</div><div class="f">building300_viewer_v3.html</div></a></li>
+    <li><a href="goessmann-v10.html"><div class="t">Goessmann Laboratory, Three Eras</div><div class="f">goessmann-v10.html</div></a></li>
+  </ul>
+</main>
+</body>
+</html>
