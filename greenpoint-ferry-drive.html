@@ -98,7 +98,7 @@
     <button id="tidalBtn" title="Tidal wave (T): one big wave sweeps up the river from the south" style="width:auto;margin:0;padding:5px 8px;white-space:nowrap">🌊 Tidal wave</button>
     <input id="twH" type="range" min="4" max="150" step="1" value="16" title="Wave height" style="flex:1;min-width:0"><b id="twHV" style="font-size:11px;min-width:30px">16 ft</b>
     <input id="twS" type="range" min="15" max="90" step="1" value="45" title="Wave speed" style="flex:1;min-width:0"><b id="twSV" style="font-size:11px;min-width:34px">45 kn</b></div>
-  <div class="row" style="gap:6px;margin-top:6px"><button id="j4Btn" title="July 4th: a fireworks show on the river (press again to call it off)" style="flex:1 1 auto;margin:0;white-space:nowrap">🎆 July 4th</button></div>
+  <div class="row" style="gap:6px;margin-top:6px;justify-content:flex-end"><button id="j4Btn" title="July 4th: a fireworks show on the river (press again to call it off)" style="flex:0 0 auto;width:auto;margin:0;padding:1px 6px;font-size:10px;line-height:1.3;white-space:nowrap">🎆 July 4th</button></div>
   <label class="check"><input type="checkbox" id="live" checked> Live NYC conditions</label>
   <details style="margin-top:4px;font-size:11px"><summary>Keys</summary>W A S D or arrows steer, Q E thrusters, Space all stop, C camera (<span id="camName">chase</span>), R back to Greenpoint, F push or release a barge, L spotlight, H settings, X fast travel, T tidal wave, K mass destruction, P lasers. Coast Guard boat: G fires the bow gun (hold), V fires its laser (45 s recharge). Dock bow-in at any landing: line up with its frame and come in slowly.</details>
   </div>
@@ -2434,7 +2434,7 @@ function planeColliders() {          // everything solid that stays put (moving 
   scene.updateMatrixWorld();
   scene.traverse(o => { if (!o.isMesh || skip.has(o) || o === water || o === flat || !o.visible && !o.isInstancedMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material;
     if (!m || m.transparent || m.blending !== THREE.NormalBlending || o.renderOrder < 0 || m.isShaderMaterial) return;
-    if (o.isInstancedMesh) { COLL.inst.push(o); return; }
+    if (o.isInstancedMesh) { if (o.userData.tile) COLL.list.push({ o, c: o.userData.tile.c, r: o.userData.tile.r }); else COLL.inst.push(o); return; }
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); _sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); if (_sph.radius > 6000) { COLL.inst.push(o); return; }   // big pieces (the land) are always tested
     COLL.list.push({ o, c: _sph.center.clone(), r: _sph.radius }); });
 }
@@ -2960,8 +2960,6 @@ const DCLEAR = [];                                                   // world qu
         x.lineWidth = 8; x.beginPath(); x.moveTo(60, 360); x.bezierCurveTo(300, 330, 600, 330, 840, 360); x.stroke();
         x.save(); x.translate(935, 250); x.rotate(0.35); x.fillStyle = '#c3272b'; x.strokeStyle = '#ff3a2a'; x.lineWidth = 6;
         x.beginPath(); x.moveTo(-8, -190); x.lineTo(8, -190); x.lineTo(10, -110); x.quadraticCurveTo(38, -60, 36, 20); x.lineTo(32, 190); x.lineTo(-32, 190); x.lineTo(-36, 20); x.quadraticCurveTo(-38, -60, -10, -110); x.closePath(); x.fill(); x.stroke(); x.restore(); }); }
-    for (const n of [-760, -860]) { for (const s of [-12, 12]) { C.rect(n + s - 2, n + s + 2, 6, 10, LAND_Z, LAND_Z + 72, 0x24272a, false, true); C.rect(n + s - 2, n + s + 2, 70, 74, LAND_Z, LAND_Z + 60, 0x24272a, false, true); }
-      C.rect(n - 14, n + 14, -40, 74, LAND_Z + 60, LAND_Z + 68, 0x24272a, false, true); C.rect(n - 14, n + 14, -40, -36, LAND_Z + 20, LAND_Z + 60, 0x24272a, false, true); }
     street(C, 175, -950, 550);
     for (const n of [-680, -420, -160, 100, 360]) cross(C, n, 231, 700);
     for (const [n, i, w, d, h, c] of [[-560, 300, 110, 90, 380, GLASSD], [-300, 300, 95, 95, 470, GLASSL], [-30, 310, 100, 95, 490, GLASSD], [230, 300, 110, 95, 420, GLASSL], [490, 300, 95, 90, 340, BEIGE],
@@ -3046,7 +3044,7 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
   const shore = s => { let l = -6000; while (l < 3000 && sdfAt(...at(s, l)) <= 0) l += 6; return l; };
   const sh42 = shore(sSt(42));
   const AV = { first: 620, second: 1050, third: 1460, lex: 1880, park: 2280, madison: 2700, fifth: 3100, sixth: 4000, seventh: 4900, eighth: 5800, ninth: 6500, tenth: 7200, eleventh: 7900 };
-  const LMKS = [];
+  const LMKS = []; window.LMKS_ALL = LMKS; window.MGRID = { s35, sh42, K };
   const ptD = (n, d, near = false) => at(sSt(n), (near ? shore(sSt(n)) : sh42) - d * K);
   // ---- textures
   function facade(o) {   // o: cols, rows, base, frame, glass, lit (0..1), litCols, spandrel, vert
@@ -3077,7 +3075,7 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
   // ---- the UN Headquarters (42nd to 48th St, between First Avenue and the river)
   { const glassUN = fmat({ cols: 40, rows: 39, keep: 1, base: '#3c5a58', glass: '#5f8d8a', lit: 0.5, litCols: ['#c8f0d0', '#e8ffe8', '#a8e8c0', '#fff4d8'], mx: 0.06, my: 0.18 }, { metalness: 0.25, roughness: 0.35 });
     const marble = plain(0xe6e2d8), dark = plain(0x2a3236);
-    box(43.2, 340, 287, 72, Z, Z + 505, six(glassUN, marble, marble));                       // the Secretariat: glass broad faces, marble ends
+    box(43.2, 340, 287, 72, Z, Z + 505, six(glassUN, marble, marble)); window.UNPOS = ptD(43.2, 340);   // the Secretariat: glass broad faces, marble ends
     box(43.2, 340, 289, 74, Z + 488, Z + 505, six(plain(0x8a9290), marble, marble));         // the grille band at the top
     const conf = fmat({ cols: 30, rows: 3, keep: 1, base: '#cfd3cf', glass: '#5e7f80', lit: 0.6, litCols: ['#f8f0d0', '#e8fff0'], mx: 0.04, my: 0.3 });
     box(44.9, 95, 600, 110, Z + 22, Z + 70, six(conf, conf, plain(0xc9c6bc)), true);        // the Conference Building along the water, over the FDR
@@ -3310,6 +3308,7 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), windowize(new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true })), B.length);
     B.forEach(([x, y, w, dp, h, c], i) => { im.setMatrixAt(i, M4.compose(V.set(x, y, Z - 1), Q, S3.set(w, dp, h))); im.setColorAt(i, col.setHex(c)); }); scene.add(im);
     const prev = window.lmkRecolor; window.lmkRecolor = S => { prev(S); B.forEach((b, i) => im.setColorAt(i, S.realCoast ? col.setHex(b[5]) : grayOf(b[5], S))); im.instanceColor.needsUpdate = true; };
+    window.MIDFILL = B;
   }
   // keep the placeholder city out of the detailed area and the landmark footprints
   { const q = (n0, n1, d0, d1) => DCLEAR.push([ptD(n0, d0), ptD(n1, d0), ptD(n1, d1), ptD(n0, d1)]);
@@ -3320,6 +3319,72 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
     const cv = document.createElement('canvas'); cv.width = cv.height = 32; const x = cv.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
     const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xff2a1a, size: 6, sizeAttenuation: false, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false })); p.visible = false; scene.add(p);
     LMK.push([{ set emissiveIntensity(v) { p.visible = v > 0; } }, 1]); }
+}
+// ---------------------------------------------------------------- the Long Island gantries at Gantry Plaza State Park (from the owner's photos): two
+// transfer-bridge gantries side by side at the water's edge, each a black steel frame of three X-braced lattice towers under a deep truss
+// girder, with two gabled sign houses on top reading LONG and ISLAND in big salmon-orange block letters with pale outlines (lit at night),
+// the operator's cab hanging below the girder beside the middle tower, and the hoist counterweights on rods. They face Manhattan and sit
+// where the line from the UN Secretariat through U Thant Island reaches the Queens shore.
+{ const U = window.UNPOS, T = window.UTHANT;
+  if (U && T) {
+    const vl = Math.hypot(T[0] - U[0], T[1] - U[1]), v = [(T[0] - U[0]) / vl, (T[1] - U[1]) / vl];
+    let k = 0; while (k < 4000 && sdfAt(T[0] + v[0] * k, T[1] + v[1] * k) < 0) k += 4;          // off U Thant Island
+    while (k < 6000 && sdfAt(T[0] + v[0] * k, T[1] + v[1] * k) >= 0) k += 2;                     // across the east channel to the Queens shore
+    const P = [T[0] + v[0] * k, T[1] + v[1] * k], ey = v, ex = [ey[1], -ey[0]], ANG = Math.atan2(ex[1], ex[0]);   // ey: inland, away from Manhattan; ex: left to right seen from Manhattan
+    const W = 132, D = 36, ZB = 54, ZG = 62, ZH = 76, ZR = 81;                                                    // width, depth, girder bottom and top, house eaves, roof ridge
+    const STEEL = cmat(0x26292c), HOUSE = cmat(0x2c2f33), ROOF = cmat(0x3b3e41), WIN = cmat(0x8c9296);
+    const unit = new THREE.BoxGeometry(1, 1, 1), M4 = new THREE.Matrix4(), Qm = new THREE.Quaternion(), V3 = new THREE.Vector3(), S3 = new THREE.Vector3(), X1 = new THREE.Vector3(1, 0, 0);
+    const mem = [], solid = [];                                                                // steel members (instanced), solid boxes [group-local]
+    const bar = (a, b, w) => mem.push([a, b, w]), blk = (x0, x1, y0, y1, z0, z1, m) => solid.push([x0, x1, y0, y1, z0, z1, m]);
+    function tower(xc, tw) { const xs = [xc - tw / 2, xc + tw / 2], ys = [0, D], z0 = -3, z1 = ZB;
+      for (const x of xs) for (const y of ys) bar([x, y, z0], [x, y, z1], 1.6);                                    // corner posts
+      for (let z = z0 + 3; z <= z1; z += 9) { bar([xs[0], 0, z], [xs[1], 0, z], 0.9); bar([xs[0], D, z], [xs[1], D, z], 0.9); bar([xs[0], 0, z], [xs[0], D, z], 0.9); bar([xs[1], 0, z], [xs[1], D, z], 0.9); }
+      for (let z = z0 + 3; z + 9 <= z1 + 0.1; z += 9) { for (const y of ys) { bar([xs[0], y, z], [xs[1], y, z + 9], 0.7); bar([xs[1], y, z], [xs[0], y, z + 9], 0.7); }   // X-bracing, front, back and sides
+        for (const x of xs) for (let y = 0; y < D - 0.1; y += 12) { bar([x, y, z], [x, y + 12, z + 9], 0.7); bar([x, y + 12, z], [x, y, z + 9], 0.7); } } }
+    tower(-W / 2 + 7, 12); tower(0, 11); tower(W / 2 - 7, 12);
+    // the girder: top and bottom chords front and back, verticals and diagonals, a deck under the houses
+    for (const y of [0, D]) { bar([-W / 2, y, ZB], [W / 2, y, ZB], 1.8); bar([-W / 2, y, ZG], [W / 2, y, ZG], 1.8);
+      for (let x = -W / 2; x <= W / 2 + 0.1; x += 11) bar([x, y, ZB], [x, y, ZG], 1);
+      for (let x = -W / 2; x + 11 <= W / 2 + 0.1; x += 11) bar(...(Math.round((x + W / 2) / 11) % 2 ? [[x, y, ZB], [x + 11, y, ZG]] : [[x, y, ZG], [x + 11, y, ZB]]), 0.8); }
+    for (let x = -W / 2; x <= W / 2 + 0.1; x += 11) { bar([x, 0, ZB], [x, D, ZB], 0.8); bar([x, 0, ZG], [x, D, ZG], 0.8); }
+    blk(-W / 2 - 1, W / 2 + 1, -1, D + 1, ZG, ZG + 1, STEEL);
+    // the two sign houses, gabled, a little gap between them, short posts on the ridge and small windows at the ends of the front
+    const houses = [[-W / 2 - 1, -1.5, 'LONG'], [1.5, W / 2 + 1, 'ISLAND']];
+    for (const [x0, x1] of houses) { blk(x0, x1, -1, D + 1, ZG + 1, ZH, HOUSE);
+      for (let x = x0 + 6; x < x1 - 3; x += (x1 - x0 - 12) / 2) bar([x, D / 2, ZR - 1], [x, D / 2, ZR + 5], 1.1);
+      for (const x of [x0 + 2.5, x1 - 5.5]) blk(x, x + 3, -1.25, -0.9, ZG + 8.5, ZG + 11.5, WIN); }
+    // the operator's cab, hung under the girder to the right of the middle tower, and the counterweights on their rods
+    blk(10, 36, 6, 30, ZB - 26, ZB - 12, HOUSE); blk(9, 37, 5, 31, ZB - 12, ZB - 10.8, ROOF);
+    for (const x of [14, 22, 30]) blk(x, x + 3, 5.65, 6, ZB - 21, ZB - 17.5, WIN);
+    for (const x of [12, 34]) for (const y of [8, 28]) bar([x, y, ZB - 10.8], [x, y, ZB], 0.8);
+    for (const x of [-30, 28]) { bar([x, D / 2, ZB - 16], [x, D / 2, ZB], 0.6); blk(x - 2.5, x + 2.5, D / 2 - 3, D / 2 + 3, ZB - 26, ZB - 16, STEEL); }
+    // the lettering: a texture on the front face of each house
+    function letters(word) { const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const x = cv.getContext('2d');
+      let fs = 210; x.font = `bold ${fs}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`; const sp = 0.14, wOf = () => [...word].reduce((a, c) => a + x.measureText(c).width, 0) * (1 + sp);
+      fs = Math.floor(fs * Math.min(1, 880 / wOf())); x.font = `bold ${fs}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`; x.textBaseline = 'middle'; x.lineJoin = 'miter';
+      let cx = 512 - wOf() / 2; for (const c of word) { const w = x.measureText(c).width; x.lineWidth = 12; x.strokeStyle = '#f4e6d6'; x.strokeText(c, cx + w * sp / 2, 136); x.fillStyle = '#e8805a'; x.fillText(c, cx + w * sp / 2, 136); cx += w * (1 + sp); }
+      const m = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, roughness: 0.6, depthWrite: false }); m.map.anisotropy = 8; NIGHT.glow.push(m); return m; }
+    const LM = { LONG: letters('LONG'), ISLAND: letters('ISLAND') };
+    const meshes = [];
+    for (const off of [-(W / 2 + 38), W / 2 + 38]) {                                                 // the two gantries, side by side along the shore
+      const c = [P[0] + ex[0] * off, P[1] + ex[1] * off]; let j = -300; while (j < 600 && sdfAt(c[0] + ey[0] * j, c[1] + ey[1] * j) >= 0) j += 2;   // front legs at the water's edge
+      const o = [c[0] + ey[0] * j, c[1] + ey[1] * j], G = new THREE.Group(); G.position.set(o[0], o[1], LAND_Z); G.rotation.z = ANG; scene.add(G);
+      const sm = new THREE.InstancedMesh(unit, STEEL, mem.length);
+      mem.forEach(([a, b, w], i) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
+        Qm.setFromUnitVectors(X1, d.normalize()); sm.setMatrixAt(i, M4.compose(V3.copy(A).add(B).multiplyScalar(0.5), Qm, S3.set(L + w * 0.5, w, w))); });
+      sm.frustumCulled = false; G.add(sm); meshes.push(sm);
+      for (const [x0, x1, y0, y1, z0, z1, m] of solid) { const b = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m); b.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); G.add(b); }
+      for (const [x0, x1, word] of houses) {
+        const pr = new THREE.Shape([new THREE.Vector2(-1.5, ZH - 0.2), new THREE.Vector2(D + 1.5, ZH - 0.2), new THREE.Vector2(D / 2, ZR)]);   // the gable roof, a prism along the house
+        const rg = new THREE.ExtrudeGeometry(pr, { depth: x1 - x0 + 2, bevelEnabled: false }); rg.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1));
+        const rm = new THREE.Mesh(rg, ROOF); rm.position.set(x0 - 1, 0, 0); G.add(rm);
+        const lp = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - 9, ZH - ZG - 2.5).rotateX(Math.PI / 2), LM[word]); lp.position.set((x0 + x1) / 2, -1.3, (ZG + ZH) / 2 + 0.2); lp.renderOrder = 2; G.add(lp);
+        const w = new THREE.Vector3(); lp.getWorldPosition(w); NIGHT.refl.push([w.x, w.y, w.z, 0xff6a4a, 2]); }
+      G.updateMatrixWorld(true);
+      DCLEAR.push([[-20, -20], [W + 40, -20], [W + 40, D + 40], [-20, D + 40]].map(([u, q]) => { const uu = u - W / 2 - 10; return [o[0] + ex[0] * uu + ey[0] * q, o[1] + ex[1] * uu + ey[1] * q]; }));
+    }
+    window.GANTRIES = { P, n: meshes.length };
+  }
 }
 // ---------------------------------------------------------------- placeholder city along the rest of the shoreline
 // Laid out in river coordinates (s: along the river from the Queensboro Bridge, lat: across it, + toward Queens/Brooklyn).
@@ -3412,6 +3477,77 @@ const cityB = [], cityT = [];                                        // building
     cityT.forEach((b, i) => cityCan.setColorAt(i, S.realCoast ? col.setHex(b[4]) : grayOf(b[4], S)));
     cityBld.instanceColor.needsUpdate = true; cityCan.instanceColor.needsUpdate = true;
   };
+}
+
+// ---------------------------------------------------------------- the city beyond: low proxy blocks filling Manhattan (to the Hudson, Harlem to
+// the Battery), Queens and Brooklyn out to the haze, so the city reads from the air. Plain boxes on a block grid, heights by neighborhood
+// (Upper East and West Sides, Harlem, Hell's Kitchen, Chelsea, the Village, the Lower East Side, Chinatown, the Financial District with
+// One World Trade Center; Queens Plaza and Court Square towers, low Astoria and Sunnyside; low Greenpoint and Williamsburg inland, the
+// Downtown Brooklyn towers), Central Park left open as a green rectangle. Kept off the detailed shoreline city, the Midtown blocks and
+// the landmarks, and off the river where it runs on past the traced map. Lit windows at night like the rest; drawn in tiles so each is
+// culled and only nearby tiles are tested for the seaplane.
+{ const PX = [-AX[1], AX[0]], ANG = Math.atan2(AX[1], AX[0]), at = (s, l) => [NMID[0] + AX[0] * s + PX[0] * l, NMID[1] + AX[1] * s + PX[1] * l];
+  let sd = 4113; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };   // its own seed, so the rest of the city is unchanged
+  const R = (a, b) => a + rnd() * (b - a), pick = a => a[Math.floor(rnd() * a.length)];
+  const BRICK = [0x8e5f4e, 0x9a6a58, 0x7f5546, 0xa3735e], BEIGE = [0xbdb3a3, 0xc8bfae, 0xa68a73, 0xb4afa7], GLASS = [0x7b8895, 0x8d99a3, 0x6f7c88, 0x9aa4ac], CONC = [0x9c9b98, 0xb9b6b0, 0xd9d7d1];
+  const X0 = RLO[0], X1 = RLO[0] + RNX * RRES, Y0 = RLO[1], Y1 = RLO[1] + RNY * RRES, inMap = (x, y) => x > X0 + 40 && x < X1 - 40 && y > Y0 + 40 && y < Y1 - 40;
+  const { s35, sh42, K } = window.MGRID, nOf = s => 35 - (s - s35) / (264 * K), dOf = l => (sh42 - l) / K, sOfN = n => s35 - (n - 35) * 264 * K, lOfD = d => sh42 - d * K;
+  const S_BAT = 29700, lHud = s => s < 18000 ? -12900 : -12900 + (s - 18000) * 1.026;          // Manhattan's west shore (the Hudson), narrowing to the Battery
+  // what is already there: the shoreline city, the Midtown blocks, the landmarks
+  const OCC = new Map(), OK = (x, y) => Math.floor(x / 500) + ',' + Math.floor(y / 500);
+  const occ = (x, y, r) => { const k = OK(x, y); (OCC.get(k) || OCC.set(k, []).get(k)).push([x, y, r]); };
+  for (const [x, y, w, d] of cityB) occ(x, y, Math.max(w, d) / 2); for (const [x, y, w, d] of window.MIDFILL || []) occ(x, y, Math.max(w, d) / 2); for (const [p, r] of window.LMKS_ALL || []) occ(p[0], p[1], r);
+  const taken = (x, y, r) => { const i0 = Math.floor(x / 500), j0 = Math.floor(y / 500); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const [a, b, q] of OCC.get(i + ',' + j) || []) if (Math.hypot(a - x, b - y) < r + q + 25) return true; return false; };
+  // the river where it runs on past the traced map stays open
+  const corridor = (s, l) => s < 5000 ? l > -650 && l < 2400 : l > -950 && l < 1450;
+  // a footprint is fine on the traced map only well back from the shore (the shoreline city has the first 1500 ft), anywhere off it
+  const ground = (x, y) => inMap(x, y) ? -sdfAt(x, y) : 1e9, firm = (x, y, w, dp) => { for (const [a, b] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const cx = x + AX[0] * a * w / 2 + PX[0] * b * dp / 2, cy = y + AX[1] * a * w / 2 + PX[1] * b * dp / 2; if (ground(cx, cy) < (inMap(x, y) ? 1450 : 60)) return false; } return true; };
+  const PARK = { n0: 59.6, n1: 110, d0: 3100, d1: 5800 };
+  function manhattan(s, l) { if (s < -20000 || s > S_BAT || l < lHud(s) + 150) return null; const n = nOf(s), d = dOf(l);
+    if (n >= PARK.n0 && n <= PARK.n1 && d >= PARK.d0 - 60 && d <= PARK.d1 + 60) return null;                                  // Central Park
+    if (n >= 27.5 && n <= 62.5 && d <= 5950) return null;                                                                       // Midtown, already built
+    if (s > 25500) return { h: [300, 800], tall: [0.18, 850, 1100], cols: [GLASS, GLASS, BEIGE, CONC], fill: 0.85 };           // Financial District
+    if (s > 22500) return { h: [80, 250], tall: [0.12, 300, 550], cols: [BRICK, BEIGE, CONC, GLASS], fill: 0.8 };              // Chinatown, Civic Center, Tribeca
+    if (n < 14) return { h: [50, 140], tall: [0.08, 160, 320], cols: [BRICK, BRICK, BEIGE, CONC], fill: 0.8 };                 // the Villages, SoHo, Lower East Side
+    if (n < 27.5) return { h: [70, 250], tall: [0.1, 300, 550], cols: [BRICK, BEIGE, CONC, GLASS], fill: 0.8 };                // Chelsea, Flatiron, Gramercy
+    if (n <= 62.5) return { h: [100, 350], tall: [0.15, 400, 900], cols: [GLASS, BEIGE, BRICK, CONC], fill: 0.75 };            // Hell's Kitchen, Hudson Yards
+    if (n > 110) return { h: [50, 150], tall: [0.06, 180, 260], cols: [BRICK, BRICK, BEIGE], fill: 0.75 };                     // Harlem
+    if (d < PARK.d0) return n > 96 ? { h: [60, 180], tall: [0.1, 200, 300], cols: [BRICK, BRICK, CONC], fill: 0.75 }           // East Harlem
+                                   : { h: [90, 260], tall: [0.18, 300, 520], cols: [BRICK, BEIGE, BEIGE, CONC, GLASS], fill: 0.85 };   // Upper East Side
+    return { h: [80, 220], tall: [0.12, 250, 400], cols: [BRICK, BEIGE, BEIGE, CONC], fill: 0.8 }; }                          // Upper West Side
+  function outer(s, l, far) { if (s < -20000 || s > 33000 || l > 21000) return null; const dLIC = Math.hypot(s - 2600, l - 4300), dDB = Math.hypot(s - 29000, l - 5500);
+    if (dLIC < 2000) return { h: [180, 600], tall: [0.15, 650, 780], cols: [GLASS, GLASS, BEIGE, CONC], fill: 0.6 };            // Queens Plaza, Court Square
+    if (dDB < 2200) return { h: [200, 650], tall: [0.12, 700, 1066], cols: [GLASS, BEIGE, CONC, BRICK], fill: 0.7 };           // Downtown Brooklyn
+    if (far) return { h: [30, 55], cols: [BRICK, BRICK, BEIGE, CONC], fill: 0.5 };
+    if (s > 14000 && s < 22000 && l < 6000) return { h: [40, 110], tall: [0.05, 150, 250], cols: [BRICK, BEIGE, CONC, GLASS], fill: 0.65 };   // Williamsburg
+    if (s < 0) return { h: [35, 90], tall: [0.03, 110, 160], cols: [BRICK, BRICK, BEIGE, CONC], fill: 0.6 };                  // Astoria, Ravenswood
+    return { h: [30, 75], cols: [BRICK, BRICK, BEIGE, CONC], fill: 0.6 }; }                                                    // Sunnyside, Greenpoint, the rest
+  const BG = [];                                                                       // [x, y, w, dp, h, color]
+  function place(x, y, s, l, z, cs, cl) { if (!z || rnd() > z.fill) return; const tall = z.tall && rnd() < z.tall[0];
+    const w = (tall ? R(0.35, 0.55) : R(0.5, 0.85)) * cs, dp = (tall ? R(0.35, 0.55) : R(0.5, 0.85)) * cl;
+    if (!firm(x, y, w, dp) || taken(x, y, Math.max(w, dp) / 2) || inDClear(x, y, Math.max(w, dp) / 2 + 10)) return;
+    BG.push([x, y, w, dp, tall ? R(z.tall[1], z.tall[2]) : R(z.h[0], z.h[1]), pick(pick(z.cols))]); }
+  { const CS = 264 * K, CL = 300; for (let s = -20000; s <= S_BAT; s += CS) for (let l = -13000; l <= -500; l += CL) {          // Manhattan: a block along, half a block across
+      const ss = s + R(-15, 15), ll = l + R(-20, 20); if (corridor(ss, ll) && !inMap(...at(ss, ll))) continue; const [x, y] = at(ss, ll); place(x, y, ss, ll, manhattan(ss, ll), CS, CL); } }
+  for (const [l0, l1, C, far] of [[300, 10000, 330, false], [10000, 21000, 480, true]]) for (let s = -20000; s <= 33000; s += C) for (let l = l0; l < l1; l += C) {   // Queens and Brooklyn
+    const ss = s + R(-25, 25), ll = l + R(-25, 25), [x, y] = at(ss, ll); if (!inMap(x, y) && corridor(ss, ll)) continue; place(x, y, ss, ll, outer(ss, ll, far), C, C); }
+  // One World Trade Center, the tallest thing on the skyline: tower and spire
+  { const s = 27000, l = lHud(27000) + 1500, [x, y] = at(s, l); BG.push([x, y, 200, 200, 1368, 0x8fa3b4], [x, y, 8, 8, 1776, 0xd8dcdc]); }
+  // drawn in tiles of about 4000 ft, each with its own bounds (culling, and the seaplane's collision test)
+  const TILE = 4000, tiles = new Map(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), ANG), V = new THREE.Vector3(), Sc = new THREE.Vector3(), col = new THREE.Color();
+  for (const b of BG) { const k = Math.floor(b[0] / TILE) + ',' + Math.floor(b[1] / TILE); (tiles.get(k) || tiles.set(k, []).get(k)).push(b); }
+  const mat = windowize(new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.02, flatShading: true })), meshes = [];
+  for (const list of tiles.values()) { const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5); g.computeBoundingBox();
+    const im = new THREE.InstancedMesh(g, mat, list.length); let cx = 0, cy = 0, hm = 0; list.forEach(b => { cx += b[0] / list.length; cy += b[1] / list.length; hm = Math.max(hm, b[4]); });
+    let r = 0; list.forEach(([x, y, w, dp, h, c], i) => { im.setMatrixAt(i, M4.compose(V.set(x, y, LAND_Z - 3), Q, Sc.set(w, dp, h + 3))); im.setColorAt(i, col.setHex(c)); r = Math.max(r, Math.hypot(x - cx, y - cy) + Math.max(w, dp)); });
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, hm / 2), Math.hypot(r, hm / 2) + 10); im.userData.tile = { c: g.boundingSphere.center.clone(), r: g.boundingSphere.radius }; im.userData.list = list;
+    scene.add(im); meshes.push(im); }
+  // Central Park
+  { const P = [[PARK.n0, PARK.d0], [PARK.n1, PARK.d0], [PARK.n1, PARK.d1], [PARK.n0, PARK.d1]].map(([n, d]) => { const [x, y] = at(sOfN(n), lOfD(d)); return new THREE.Vector2(x, y); });
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(P)), cmat(COAST.grass)); m.position.z = LAND_Z + 0.4; scene.add(m); }
+  const prev = window.cityRecolor; window.cityRecolor = S => { if (prev) prev(S); for (const im of meshes) { im.userData.list.forEach((b, i) => im.setColorAt(i, S.realCoast ? col.setHex(b[5]) : grayOf(b[5], S))); im.instanceColor.needsUpdate = true; } };
+  window.BGCITY = { n: BG.length, tiles: meshes.length };
 }
 
 // ---------------------------------------------------------------- the Roosevelt Island Tramway (one block north of the Queensboro: Second Ave
@@ -3701,7 +3837,7 @@ function boats(me) {   // everything else that floats: [x, y, radius]
   const out = []; for (const o of NPCS) if (o !== me) for (const [x, y, r] of hullCircles(o, o.x, o.y, o.psi)) out.push([x, y, r + 4]);   // their hull outlines (a long Seastreak is not a 75 ft circle)
   for (const o of slots) out.push([o.g.position.x, o.g.position.y, o.L * 0.5]);
   if (typeof TRAF !== 'undefined') for (const b of TRAF) if (b !== me) for (const [x, y, r] of trafCircles(b)) out.push([x, y, r + (b.heavy ? 45 : 5)]);
-  for (const o of window.J4S || []) for (const [x, y, r] of hullCircles(o, o.x, o.y, o.psi)) out.push([x, y, r + 20]);
+  for (const o of window.J4S || []) for (const [x, y, r] of hullCircles(o, o.g.position.x, o.g.position.y, o.g.rotation.z)) out.push([x, y, r + 20]);
   return out;
 }
 // how clear the water is along a heading: the smallest margin over the next 'reach' ft (land, structures, boats)
@@ -3897,6 +4033,9 @@ function npcContacts(n, dt) {
     if (o.npc && !o.heavy) { px += dx * pen / 2; py += dy * pen / 2; } else if (o.heavy) { px += dx * pen; py += dy * pen; }
     else { px += dx * pen; py += dy * pen; if (!(o === player() && DRV.docked)) { o.bvx -= dx * 0.15; o.bvy -= dy * 0.15; } }
   }
+  if (n.type !== 'cgcutter') for (const o of window.J4S || []) { const p = o.g.position, OC = hullCircles(o, p.x, p.y, o.g.rotation.z);   // July 4th vessels on their course
+    for (const [ax, ay, ar] of C) for (const [bx, by, br] of OC) { let dx = ax - bx, dy = ay - by; const d = Math.hypot(dx, dy), pen = ar + br - d; if (pen <= 0 || d < 1e-6) continue;
+      dx /= d; dy /= d; hit = true; px += dx * pen; py += dy * pen; o.bvx -= dx * 1.5 * dt; o.bvy -= dy * 1.5 * dt; } }
   if (hit) {
     const pl = Math.hypot(px, py);
     if (pl > 0) { const cap = Math.min(pl, 4) * k; n.x += px / pl * cap; n.y += py / pl * cap;       // ease out of it, at most a few ft/s
@@ -4217,6 +4356,7 @@ const TRAF = [];
     lt(10, 0, 34.5, WHT); lt(16, 8.2, 22, RED); lt(16, -8.2, 22, GRN); lt(x0 + 1, 0, 9, WHT); lt(0, 0, 28, 0xff3020);
     return { L, B, hs: 0.8 }; } };
   window.buildBoat = (type, g) => { LT = null; return TYPES[type].build(g); };
+  window.buildBoatL = (type, g) => { LT = []; NBL = 0; LASTSTACK = null; const d = TYPES[type].build(g); d.navLights = LT; d.stack = LASTSTACK ? LASTSTACK.clone() : null; LT = null; return d; };   // the same, keeping its running lights
   TYPES.cgboat = { heavy: false, v: [28, 34], build(g) {
     const L = 27, B = 9, x0 = -L / 2, x1 = L / 2;
     lhull(g, x0, x1, B, -1.5, 2.4, 0xd8261e, { bow: 0.38, vee: 1, sheer: 1, flare: 1.08, deck: 0x6a6c6e, boot: 0x1a1a1a, wl: 0.3 });
@@ -4229,6 +4369,7 @@ const TRAF = [];
     rod(g, [x0 + 1, 0, 2.4], [x0 + 1, 0, 9], 0.06, 0xd0d0d0); bx(g, x0 + 1.1, x0 + 1.2, 0, 2, 7.6, 9, 0x2a3a8a);
     for (const s of [-1, 1]) label(g, 'U.S. COAST GUARD', 0, s * 5.35, 2.4, 12, 1.5, s, '#ffffff');
     return { L, B, hs: 0.42 }; } };
+  TYPES.fwbarge = { heavy: false, mid: true, v: [0, 0], build() { return { L: 210, B: 56, hs: 0.2 }; } };   // a July 4th fireworks barge that has gone loose (no engine)
   const MIX = ['scow', 'scow', 'atb', 'sludge', 'cutter', 'excursion', 'patrol', 'sport', 'console', 'console', 'sail'];
   let seq = 0;
   // a spawn point is fine when no other traffic is near it and the viewer can't see it (far off, or out of the view)
@@ -4295,6 +4436,13 @@ const TRAF = [];
     if (d > 400) R0.phase = 'line';
     return [Math.atan2(notch[1] - n.y, notch[0] - n.x), Math.min(5, 1.5 + d * 0.03)];
   };
+  // a July 4th vessel knocked off its course joins the ordinary traffic, keeping its model, where it is and how it is moving
+  window.trafAdopt = (o, type, x, y, psi) => { const T = TYPES[type], dir = (Math.cos(psi) * AX[0] + Math.sin(psi) * AX[1]) >= 0 ? 1 : -1, k = R(0.2, 0.8);
+    const b = { type, cg: false, lights: o.navLights || [], tugG: null, stack: o.stack || null, nbl: 0, born: t, heavy: T.heavy, mid: T.mid, small: !T.heavy && !T.mid, npc: true, traf: true, j4loose: true,
+      g: o.g, L: o.L, B: o.B, hs: o.hs || 1, dir, k, kk: k, v: R(...T.v), x, y, psi, u: Math.max(0, o.v || 0), z: o.z || 0, vz: 0, pitch: 0, vp: 0, roll: 0, vr: 0,
+      bx: 0, by: 0, bvx: o.ovx || 0, bvy: o.ovy || 0, bvyaw: o.ovyaw || 0, bvroll: 0, nextObs: 0, id: 'tr' + (seq++), dmg: o.dmg || 0, lastDmg: o.lastDmg };
+    b.eng = { on: true, runs: [[-100, null]], x, y, ax: 1, ay: 0 }; setPower(b.eng, 0.45); engines[b.id] = b.eng;
+    TRAF.push(b); return b; };
   function despawn(b) { if (window.cgCleanup) cgCleanup(b); scene.remove(b.g); b.g.traverse(o => o.geometry && o.geometry.dispose()); delete engines[b.id]; TRAF.splice(TRAF.indexOf(b), 1); }
   // every hull as circles along its length: [x, y, r, owner]
   // hull circles; a barge whose tug has left uses its own length (hoff: offset of its center from the boat's origin)
@@ -4654,7 +4802,7 @@ const FIRE = { boats: [] };
   function unsoot(o) { if (!o.sootMats) return; const seen = new Set(); for (const [m, mt] of o.sootMats) { if (seen.has(m)) continue; seen.add(m);
       const orig = o.sootMats.filter(e => e[0] === m).map(e => e[1]); m.material = Array.isArray(m.material) ? orig : orig[0]; } o.sootMats = null; }
   function repair(o) { o.disabled = false; o.dmg = 10; o.extra = 0; o.cool = 0; o.sinkStart = null; o.sinkZ = 0; unsoot(o);
-    if (o.traf) { o.adrift = !!o.tugSave && !o.tugG; o.born = t; } else if (o.npc) { o.phase = 'cruise'; o.dock = null; } }
+    if (o.traf) { o.adrift = (!!o.tugSave && !o.tugG) || !!o.unpowered; o.born = t; } else if (o.npc) { o.phase = 'cruise'; o.dock = null; } }
   function remove(o) { unsoot(o);
     if (o.traf) { const i = TRAF.indexOf(o); if (i >= 0) window.trafDespawn(o); }
     else if (o.npc) { const patrol = !o.transit && (o.kind || 'nyc') === 'nyc' && !o.route; npcRemove(o); if (patrol) setTimeout(() => { const dir = Math.random() < 0.5 ? 1 : -1; npcSpawn(dir, dir > 0 ? 300 : S_SOUTH - 300, 0.3 + Math.random() * 0.4, 24 + Math.random() * 5); }, 60000); }
@@ -5319,8 +5467,8 @@ const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + ' ft' : (d / 6076).toF
     // position in the day (0..1): night 0-0.33, dawn 0.33-0.5, day 0.5-0.83, dusk 0.83-1
     function at(u) { if (u < 0.33) return [N, 'e']; if (u < 0.415) return [mix(N, G, sm((u - 0.33) / 0.085)), 'e']; if (u < 0.5) return [mix(G, D, sm((u - 0.415) / 0.085)), 'e'];
       if (u < 0.83) return [D, 'w']; if (u < 0.915) return [mix(D, G, sm((u - 0.83) / 0.085)), 'w']; return [mix(G, N, sm((u - 0.915) / 0.085)), 'w']; }
-    ui('clockBtn').addEventListener('click', e => { on = !on; start = t - +ui('dayLen').value * 60 * 0.3; show(); if (!on) setEnv(ui('env').value); else { WU.uOn.value = 1; delete document.documentElement.dataset.theme; } e.currentTarget.blur(); });
-    window.clockStep = () => { if (!on && window.LIVE_U === undefined) return; const now = performance.now(), u = window.LIVE_U !== undefined ? window.LIVE_U : (((t - start) / (+ui('dayLen').value * 60)) % 1 + 1) % 1, [P, side] = at(u);
+    ui('clockBtn').addEventListener('click', e => { on = !on; start = t - +ui('dayLen').value * 60 * (window.CLOCK_START_U ?? 0.3); window.CLOCK_START_U = undefined; show(); if (!on) setEnv(ui('env').value); else { WU.uOn.value = 1; delete document.documentElement.dataset.theme; } e.currentTarget.blur(); });
+    window.clockStep = () => { if (!on && window.LIVE_U === undefined) return; const now = performance.now(), u = window.LIVE_U !== undefined ? window.LIVE_U : (((t - start) / (+ui('dayLen').value * 60)) % 1 + 1) % 1, [P, side] = at(u); window.CLOCK_U = u;
       setLightLevel(P.k);
       hemi.color.setHex(P.hc); hemi.intensity = P.hi; sun.color.setHex(P.sc); sun.intensity = P.si;
       const az = side === 'e' ? Math.PI / 2 : -Math.PI / 2, el = P.sh; sun.position.set(Math.cos(el) * 800 * Math.cos(az) * 0.3, Math.cos(el) * 800 * Math.sin(az), Math.sin(el) * 800 + 40);
@@ -5902,13 +6050,13 @@ setEnv(ui('env').value);
   const WXNAME = { fog: 'dense fog', calm: 'clear and calm', light: 'light rain', heavy: 'heavy rain', storm: 'storm' };
   async function pull() {
     const out = {};
-    try { const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=40.74&longitude=-73.96&current=weather_code,precipitation,wind_speed_10m,wind_direction_10m,visibility&daily=sunrise,sunset&timezone=America%2FNew_York&forecast_days=1');
+    try { const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=40.74&longitude=-73.96&current=weather_code,precipitation,wind_speed_10m,wind_direction_10m,visibility&daily=sunrise,sunset&timezone=America%2FNew_York&timeformat=unixtime&forecast_days=1');
       const j = await r.json(); const c = j.current;
       out.wx = wxOf(c.weather_code, c.visibility ?? 99999, c.wind_speed_10m, c.precipitation); out.windDir = c.wind_direction_10m; out.wind = c.wind_speed_10m;
-      out.rise = new Date(j.daily.sunrise[0]).getTime(); out.set = new Date(j.daily.sunset[0]).getTime(); } catch (e) { out.err1 = true; }
-    try { const d = new Date(), ymd = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
-      const r = await fetch(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=8518750&begin_date=${ymd}&range=48&datum=MSL&units=english&time_zone=lst_ldt&interval=6&format=json&application=ferry_sim`);
-      const j = await r.json(); out.tides = j.predictions.map(p => [new Date(p.t.replace(' ', 'T')).getTime(), +p.v]); } catch (e) { out.err2 = true; }
+      out.rise = j.daily.sunrise[0] * 1000; out.set = j.daily.sunset[0] * 1000; } catch (e) { out.err1 = true; }   // absolute times (NYC's day), so the user's own time zone doesn't matter
+    try { const d = new Date(Date.now() - 86400000), ymd = d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0');   // in GMT from yesterday, whatever the user's time zone
+      const r = await fetch(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=8518750&begin_date=${ymd}&range=72&datum=MSL&units=english&time_zone=gmt&interval=6&format=json&application=ferry_sim`);
+      const j = await r.json(); out.tides = j.predictions.map(p => [Date.parse(p.t.replace(' ', 'T') + ':00Z'), +p.v]); } catch (e) { out.err2 = true; }
     // clouds on a grid around the river (49 points, so every 30 minutes rather than every 15)
     if (window.cloudsPull && (!last.clT || Date.now() - last.clT > 29 * 60000)) { try { out.clouds = await cloudsPull(); } catch (e) { out.err3 = true; } }
     return out; }
@@ -5920,8 +6068,9 @@ setEnv(ui('env').value);
     if (n < set - m) return 0.5 + 0.33 * (n - (rise + m)) / (set - rise - 2 * m);
     if (n < set + m) return 0.83 + 0.17 * (n - (set - m)) / (2 * m);
     return 0.15; }
+  window.liveDayU = () => { const S = window.LIVE_SUN; if (!S) return undefined; const day = 864e5, k = Math.round((Date.now() - (S.rise + S.set) / 2) / day); return dayU(S.rise + k * day, S.set + k * day); };
   async function apply(first) {
-    const d = await pull(); if (!live) return; live.data = d;
+    const d = await pull(); if (!live) return; live.data = d; if (d.rise) window.LIVE_SUN = { rise: d.rise, set: d.set };
     const msgs = [];
     if (d.wx && d.wx !== last.wx) { setSel('wx', d.wx); msgs.push(d.wx === 'calm' && d.clouds ? 'calm' : WXNAME[d.wx]); }   // the cloud report says how clear it is
     if (d.windDir !== undefined) { const b = ((d.windDir + 180) % 360) * Math.PI / 180, a = ((Math.atan2(Math.sin(b), -Math.cos(b)) * 180 / Math.PI) + 360) % 360;
@@ -5954,7 +6103,7 @@ setEnv(ui('env').value);
 // off (barges and tugs just head off and leave). A destructive action during the show (mass destruction, lasers, a tidal wave
 // reaching them) sinks the show's vessels outright and ends it.
 { const R = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], cl01 = v => Math.max(0, Math.min(1, v));
-  const J = window.J4 = { on: false, quiet: false, phase: null, units: [], cops: [], T: 0 }; window.J4S = [];
+  const J = window.J4 = { on: false, quiet: false, phase: null, units: [], cops: [], loose: [], T: 0 }; window.J4S = [];
   const btn = ui('j4Btn'), setBtn = () => { btn.textContent = !J.on ? '🎆 July 4th' : J.phase === 'cancel' || J.phase === 'cleanup' ? '🎆 Clearing the river…' : '✖ Call off July 4th'; btn.disabled = J.on && (J.phase === 'cancel' || J.phase === 'cleanup'); };
   const note = m => window.condNote && condNote(m);
   // the main channel's middle along the river (worked out once): widest run of water across the river at each s
@@ -5983,13 +6132,31 @@ setEnv(ui('env').value);
     ring.frustumCulled = false; ring.renderOrder = 4; g.add(ring);
     return { L, B, lights, ring }; }
   function vessel(kind) { const g = new THREE.Group(); g.rotation.order = 'ZYX'; let d;
-    if (kind === 'barge') d = fwBarge(g); else { window._forceType = null; d = window.buildBoat(kind === 'tug' ? 'tugonly' : 'patrol', g); }
-    scene.add(g); const o = { j4: true, npc: true, kind, g, L: d.L, B: d.B, lights: d.lights || [], ring: d.ring || null, x: 0, y: 0, psi: 0, z: 0, bx: 0, by: 0, bvx: 0, bvy: 0, bvyaw: 0, bvroll: 0 };
+    if (kind === 'barge') d = fwBarge(g); else { window._forceType = null; d = window.buildBoatL(kind === 'tug' ? 'tugonly' : 'patrol', g); }
+    scene.add(g); const o = { j4: true, npc: true, kind, g, L: d.L, B: d.B, hs: d.hs || (kind === 'barge' ? 0.2 : 1), navLights: d.navLights || [], stack: d.stack || null, lights: d.lights || [], ring: d.ring || null, x: 0, y: 0, psi: 0, z: 0, bx: 0, by: 0, bvx: 0, bvy: 0, bvyaw: 0, bvroll: 0,
+      ox: 0, oy: 0, opsi: 0, ovx: 0, ovy: 0, ovyaw: 0, hk: 0, mass: kind === 'barge' ? 0.4 : kind === 'tug' ? 0.85 : 1 };
     if (kind === 'cop') { o.bar = []; for (const [y, col] of [[-1.6, 0xff2a1a], [1.6, 0x2a5aff], [-0.5, 0xff2a1a], [0.5, 0x2a5aff]]) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: NAVL.tex, color: col, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); sp.position.set(-2, y, 15); sp.scale.setScalar(4); g.add(sp); o.bar.push(sp); } }
     J4S.push(o); return o; }
-  function place(o, x, y, psi) { o.x += o.bx; o.y += o.by; o.bx = o.by = 0; o.bvx = o.bvy = o.bvyaw = o.bvroll = 0;
-    o.x = x; o.y = y; o.psi = psi; const w = eta(x, y, t); o.z += (w - o.z) * 0.2; o.g.position.set(x, y, o.z - (o.sinkZ || 0)); o.g.rotation.set((o.sinkZ || 0) * 0.01, 0, psi); o.g.updateMatrixWorld(); }
-  function drop(o) { scene.remove(o.g); const i = J4S.indexOf(o); if (i >= 0) J4S.splice(i, 1); }
+  // x, y, psi: where its course puts it; it is drawn (and collides) there plus whatever a knock has moved it by (ox, oy, opsi)
+  function place(o, x, y, psi) { o.x = x; o.y = y; o.psi = psi; const ax = x + o.ox, ay = y + o.oy, w = eta(ax, ay, t); o.z += (w - o.z) * 0.2;
+    o.g.position.set(ax, ay, o.z - (o.sinkZ || 0)); o.g.rotation.set((o.sinkZ || 0) * 0.01 + Math.max(-0.25, Math.min(0.25, o.hk)), 0, psi + o.opsi); o.g.updateMatrixWorld(); }
+  // knocks: the bumps from your boat (and the gentle nudges from the NPC ferries) move it off its course like any other hull; once the
+  // knock has died away it works its way back. Pushed too far (or turned too far) it gives up its course and carries on as ordinary traffic.
+  function knock(o, dt) { const m = o.mass;
+    o.ox += o.bx; o.oy += o.by; o.bx = o.by = 0; o.ovx += o.bvx * m; o.ovy += o.bvy * m; o.ovyaw += o.bvyaw * m; o.hk = o.hk * Math.exp(-dt * 1.5) + o.bvroll * m; o.bvx = o.bvy = o.bvyaw = o.bvroll = 0;
+    o.ox += o.ovx * dt; o.oy += o.ovy * dt; o.opsi += o.ovyaw * dt; const kd = Math.exp(-dt * 0.9); o.ovx *= kd; o.ovy *= kd; o.ovyaw *= Math.exp(-dt * 1.5);
+    const r = Math.hypot(o.ox, o.oy); if (r > 1e-3 && Math.hypot(o.ovx, o.ovy) < 2) { const k = Math.min(r, (o.kind === 'barge' ? 2 : 4) * dt) / r; o.ox -= o.ox * k; o.oy -= o.oy * k; }
+    if (Math.abs(o.ovyaw) < 0.02) o.opsi -= Math.sign(o.opsi) * Math.min(Math.abs(o.opsi), 0.04 * dt); }
+  const offCourse = o => Math.hypot(o.ox, o.oy) > (o.kind === 'cop' ? 200 : 150) || Math.abs(o.opsi) > 0.9;
+  const LASHED = { in: 1, out: 1, leave: 1 };
+  // off its course for good: it becomes an ordinary boat (a loose barge drifts; the tug and the police boat go about their business)
+  function loose(o) { const i = J4S.indexOf(o); if (i < 0) return null; J4S.splice(i, 1);
+    for (const u of J.units) { if (u.barge === o) { u.barge = null; if (u.tug && LASHED[u.state]) loose(u.tug); } if (u.tug === o) u.tug = null; }
+    J.cops = J.cops.filter(c => c !== o); if (o.bar) o.bar.forEach(sp => sp.visible = false);
+    const p = o.g.position, b = window.trafAdopt(o, o.kind === 'barge' ? 'fwbarge' : o.kind === 'tug' ? 'tugonly' : 'patrol', p.x, p.y, o.g.rotation.z);
+    if (o.kind === 'barge') { Object.assign(b, { adrift: true, unpowered: true, ring: o.ring, wlights: o.lights, fwb: true, dir: riverS(p.x, p.y) > S_SOUTH / 2 ? -1 : 1 }); J.loose.push(b); }   // drifting: it only leaves by drifting off
+    return b; }
+  function drop(o) { if (!o) return; scene.remove(o.g); const i = J4S.indexOf(o); if (i >= 0) J4S.splice(i, 1); }
   // ---- crowds along both shores: tiny dots, lit by the fireworks
   let crowd = null, crowdN = 0;
   function makeCrowd() { const pts = [], cols = [], PAL = [0x6a5a4a, 0x2e3a52, 0x8a2a2a, 0x3a5a3a, 0x9a8a6a, 0x4a4a5a, 0xb0a090, 0x5a3a5a, 0x2a2a2a, 0xc0c0c0];
@@ -6048,8 +6215,9 @@ setEnv(ui('env').value);
     flash(pal, 0.55 * big); }
   // a shell from a barge: it climbs on a faint trail and breaks at the top; mines and comets go off low straight from the deck
   const STY = ['peony', 'chrys', 'twocolor', 'willow', 'ring', 'palm', 'crossette', 'crackle', 'strobe'];
-  function shell(u, st, pal, big = 1, h) { const b = u.barge; if (!b) return; const ox = R(-80, 80), c = Math.cos(b.psi), sn = Math.sin(b.psi), x = b.x + c * ox, y = b.y + sn * ox, z = 8;
-    if (st === 'mine') { for (let i = 0; i < 26; i++) { const a = R(0, 6.283), sp = R(0.15, 0.4); star(x, y, z, Math.cos(a) * 120 * sp, Math.sin(a) * 120 * sp, R(140, 230), COL[pick(pal)], R(1.1, 1.6), 6, 1, 1.0, 32); } flash(pal, 0.2); return; }
+  const mineAt = (x, y, z, pal) => { for (let i = 0; i < 26; i++) { const a = R(0, 6.283), sp = R(0.15, 0.4); star(x, y, z, Math.cos(a) * 120 * sp, Math.sin(a) * 120 * sp, R(140, 230), COL[pick(pal)], R(1.1, 1.6), 6, 1, 1.0, 32); } flash(pal, 0.2); };
+  function shell(b, st, pal, big = 1, h) { if (!b) return; const P = b.g.position, ps = b.g.rotation.z, ox = R(-80, 80), c = Math.cos(ps), sn = Math.sin(ps), x = P.x + c * ox, y = P.y + sn * ox, z = 8;
+    if (st === 'mine') { mineAt(x, y, z, pal); return; }
     const H = h || R(420, 820) * (0.75 + 0.25 * big), vz = Math.sqrt(2 * 32 * H);
     FW.shells.push({ x, y, z, vx: R(-14, 14), vy: R(-14, 14), vz, st, pal, big }); star(x, y, z + 2, 0, 0, 0, COL.orange, 0.2, 22, 0, 0, 0); FW.fired++; }
   function fwStep(dt) { if (!FW.built) return; const N = FW.N;
@@ -6069,7 +6237,18 @@ setEnv(ui('env').value);
     const g = fwPts.geometry; for (const n of ['position', 'color', 'aAlpha', 'aSize']) g.attributes[n].needsUpdate = true; }
   // ---- the show's running order
   let theme = null, due = 0, seq = 0, lastBig = 0;
-  function showStep(dt) { const T = J.T, U = J.units.filter(u => u.barge);
+  // the barges that fire: those on their spots, and any knocked loose that are still on the map and afloat (not burning out)
+  const onMap = b => { const s = riverS(b.x, b.y); return s > -5000 && s < S_SOUTH + 5500; };   // the traced river, the farthest barge station included
+  const shooters = () => [...J.units.filter(u => u.barge).map(u => u.barge), ...J.loose.filter(b => TRAF.includes(b) && !b.sinkStart && !b.cooked && b.air === undefined && onMap(b))];
+  // a loose barge that catches fire: everything it carries goes off, every which way, while it burns and sinks
+  function cookShell(b) { const P = b.g.position, ps = b.g.rotation.z, ox = R(-90, 90), oy = R(-22, 22), x = P.x + Math.cos(ps) * ox - Math.sin(ps) * oy, y = P.y + Math.sin(ps) * ox + Math.cos(ps) * oy, z = Math.max(2, P.z + 6), pal = pick(PALS);
+    if (Math.random() < 0.25) { mineAt(x, y, z, pal); return; }
+    const H = R(60, 650), vz = Math.sqrt(2 * 32 * H), a = R(0, 6.283), vh = vz * Math.tan(R(0, 0.95)) * 0.6;
+    FW.shells.push({ x, y, z, vx: Math.cos(a) * vh, vy: Math.sin(a) * vh, vz, st: Math.random() < 0.15 ? 'salute' : pick(STY), pal, big: R(0.6, 1.1) }); star(x, y, z + 2, 0, 0, 0, COL.orange, 0.2, 22, 0, 0, 0); FW.fired++; if (Math.random() < 0.3) flash(['orange'], 0.3); }
+  function cookStep(dt) { for (const b of [...J.loose]) { if (!TRAF.includes(b)) { J.loose.splice(J.loose.indexOf(b), 1); continue; }
+      if (!b.cooked && b.disabled && window.burnOf && burnOf(b) > 0.2) { b.cooked = { T: 0, n: 0, N: 140 }; b.sinkAt = Math.min(b.sinkAt, t + 8); if (!FW.built) fwBuild(); note('A fireworks barge is on fire'); }
+      const C = b.cooked; if (!C || C.n >= C.N) continue; C.T += dt; const want = Math.min(C.N, Math.floor(C.N * Math.min(1, C.T / 22)) + 6); while (C.n < want) { C.n++; cookShell(b); } } }
+  function showStep(dt) { const T = J.T, U = shooters();
     if (!U.length) return; const fire = (st, pal, big, h) => { shell(U[seq++ % U.length], st, pal, big, h); };
     if (T < 0.05 && !J.opened) { J.opened = true; for (const u of U) for (let k = 0; k < 3; k++) shell(u, pick(STY), pick(PALS), R(0.9, 1.25)); }
     let rate;
@@ -6087,9 +6266,18 @@ setEnv(ui('env').value);
       else if (T < 205) fire('willow', ['gold'], 1.1);
       else { const r = Math.random(); fire(r < 0.15 ? 'salute' : r < 0.3 ? 'willow' : r < 0.42 ? 'crackle' : r < 0.5 ? 'strobe' : r < 0.58 ? 'mine' : pick(STY), Math.random() < 0.35 ? ['red', 'white', 'blue'] : pick(PALS), R(1.05, 1.45)); } } }
   // ---- sky and clouds
-  function sky() { const ph = J.phase;
-    if (ph === 'setup' || ph === 'ready') { const k = cl01(J.T / 150); window.LIVE_U = k < 1 ? 0.86 + 0.139 * k : 0.2; }
-    else window.LIVE_U = 0.2;
+  // the time of day right now as the clock's position (0..1: night, dawn 0.33-0.5, day, dusk 0.83-1)
+  const envU = (e, side) => e === 'night' ? 0.2 : e === 'golden' ? (side === 'e' ? 0.415 : 0.915) : 0.62;
+  function nowU() { if (window.LIVE_U !== undefined) return LIVE_U; if (ui('live').checked && window.liveDayU) { const v = liveDayU(); if (v !== undefined) return v; }
+    if (ui('env').disabled && window.CLOCK_U !== undefined) return CLOCK_U; return envU(ui('env').value, ui('sunSide').value); }
+  // on toward night: a morning runs on through the day, the day goes straight to dusk (it looks the same all day), dusk fades to night;
+  // a night just stays night
+  function skyU(dt, fast) { let u = J.su;
+    if (u >= 0.5 && u < 0.83) u = 0.83;
+    if (u >= 0.33 && u < 0.5) u = Math.min(0.5, u + dt * (fast ? 0.17 / 20 : 0.17 / 40));
+    else if (u >= 0.83 && u < 1) { u += dt * (fast ? 0.17 / 30 : 0.17 / 150); if (u >= 1) u = 0.2; }
+    J.su = u; window.LIVE_U = u; }
+  function sky(dt) { const ph = J.phase; skyU(dt, !(ph === 'setup' || ph === 'ready'));
     if (ph === 'setup' || ph === 'ready') window.J4CLOUD = { L: 0.02, M: 0.02, H: 0.06, base: 4000, thick: 2000, strat: 0, dark: 0, dens: 0.01 };
     else if (ph === 'show' || ph === 'finish') window.J4CLOUD = { L: Math.min(0.88, 0.08 + FW.fired * 0.0035), M: 0.05, H: 0.04, base: 1050, thick: 1400, strat: 0.85, dark: 0.3, dens: 0.012 };
     else if (window.J4CLOUD) { window.J4CLOUD = Object.assign({}, J4CLOUD, { L: Math.max(0.02, J4CLOUD.L - 0.0012) }); } }
@@ -6098,8 +6286,9 @@ setEnv(ui('env').value);
   function start() { if (J.on) return; if (!MID) chanMid();
     J.on = true; J.quiet = true; J.patrolsBack = false; J.blend = null; J.phase = 'setup'; J.T = 0; J.opened = false; FW.fired = 0; theme = null; due = 0;
     // take over the weather and the sky (put back afterwards)
-    J.save = { live: ui('live').checked, wx: ui('wx').value, wxr: ui('wxRandom').checked, env: ui('env').value, clouds: ui('clouds').checked, clock: ui('env').disabled };
+    J.su = nowU(); J.save = { live: ui('live').checked, wx: ui('wx').value, wxr: ui('wxRandom').checked, env: ui('env').value, side: ui('sunSide').value, clouds: ui('clouds').checked, clock: ui('env').disabled, clockU: window.CLOCK_U };
     if (J.save.live) { ui('live').checked = false; setLive(false); } if (J.save.clock) ui('clockBtn').click();
+    window.LIVE_U = J.su;                                                     // the sky carries on from exactly where it was
     ui('wxRandom').checked = false; ui('wx').value = 'calm'; ui('wx').dispatchEvent(new Event('change')); ui('clouds').checked = true;
     // the boats on the river head off out of the way (the regular ferries come back afterwards)
     for (const n of NPCS) { if (n.kind === 'seastreak') { if (n.sp === 'docked') n.until = Math.min(n.until, 20); continue; }
@@ -6121,17 +6310,25 @@ setEnv(ui('env').value);
     let p = NPCS.filter(n => !n.transit && (n.kind || 'nyc') === 'nyc' && !n.route).length;
     for (; p < 4; p++) { const dir = p % 2 ? 1 : -1; npcSpawn(dir, dir > 0 ? 300 + p * 900 : S_SOUTH - 300 - p * 900, 0.3 + Math.random() * 0.4, 24 + Math.random() * 5); } }
   // ease the sky back to where it was over about a minute (through dawn if it was daytime), the smoke thinning, then hand the settings back
-  function blendBack() { if (J.blend || !J.save) return; const env = J.save.env, tgt = env === 'night' ? 0.2 : env === 'golden' ? 0.9 : 0.62; J.blend = { u0: window.LIVE_U ?? 0.2, tgt, T: 0 }; }
-  function restoreWorld() { restoreTraffic(); window.LIVE_U = undefined; window.J4CLOUD = null; window.FWFLASH = null;
+  // ease the sky to what it will be handed back as: the real time of day (live conditions), the running clock where it was, or the
+  // chosen conditions. Night to night stays night; a dusk target is reached back through dusk rather than round through the day.
+  function blendBack() { if (J.blend || !J.save) return; const S = J.save; let tgt;
+    if (S.live && window.liveDayU) tgt = liveDayU(); if (tgt === undefined && S.clock && S.clockU !== undefined) tgt = S.clockU; if (tgt === undefined) tgt = envU(S.env, S.side);
+    const u0 = window.LIVE_U ?? J.su ?? 0.2, night = v => v < 0.33 || v >= 0.99;
+    let to = tgt; if (night(u0) && night(tgt)) to = u0; else if (u0 < 0.33 && tgt >= 0.83) to = tgt - 1; else if (u0 >= 0.83 && tgt < 0.33) to = tgt + 1;
+    J.blend = { u0, to, tgt, T: 0 }; }
+  function restoreWorld() { restoreTraffic(); const back = J.blend ? J.blend.tgt : undefined; window.LIVE_U = undefined; window.J4CLOUD = null; window.FWFLASH = null;
     const S = J.save; if (S) { ui('wxRandom').checked = S.wxr; ui('wx').value = S.wx; ui('wx').dispatchEvent(new Event('change')); ui('clouds').checked = S.clouds; ui('env').value = S.env; setEnv(S.env);
-      if (S.clock) ui('clockBtn').click(); if (S.live) { ui('live').checked = true; setLive(true); } J.save = null; } J.blend = null; }
+      if (S.clock) { window.CLOCK_START_U = back; ui('clockBtn').click(); }
+      if (S.live) { ui('live').checked = true; setLive(true); if (back !== undefined) window.LIVE_U = back; }   // held there until the live data says otherwise
+      J.save = null; } J.blend = null; }
   function finishAll() { for (const o of [...J4S]) drop(o); J.units = []; J.cops = []; J.on = false; J.blend = null; J.patrolsBack = false; J.phase = null; if (crowd) crowd.visible = false; setBtn(); }
   // destructive actions sink the show's vessels and end it
   function sinkAll(boom) { if (!J.on || J.phase === 'sunk') return; J.phase = 'sunk'; J.sinkT = t; FW.shells.length = 0; restoreTraffic(); blendBack();
     for (const o of J4S) { o.sinking = true; if (boom && window.fireball) fireball(o.x, o.y, (o.z || 0) + 10, Math.max(30, Math.min(80, o.L * 0.35))); }
     for (const c of J.cops) c.lightsOn = false; note('The July 4th show was wrecked'); setBtn(); }
   for (const name of ['massDestruction', 'pewPew']) { const orig = window[name]; window[name] = (...a) => { if (J.on && J.phase !== 'cancel' && J.phase !== 'cleanup') sinkAll(name === 'massDestruction'); return orig(...a); }; }
-  { const orig = window.addDmg; window.addDmg = (o, ...a) => { if (o && o.j4) return; return orig(o, ...a); }; }   // bumps and knocks don't hurt the show's vessels; only the destructive actions do
+  { const orig = window.addDmg; window.addDmg = (o, ...a) => { if (o && o.j4) { const d = a[0] || 0; if ((o.dmg || 0) + d < 40) { o.dmg = (o.dmg || 0) + d; return; } const b = loose(o); return b ? orig(b, ...a) : undefined; } return orig(o, ...a); }; }   // disabled: it leaves the show and drifts like any disabled boat
   btn.addEventListener('click', e => { e.currentTarget.blur(); if (!J.on) start(); else cancel(); });
   // ---- each step
   // a boat's own steering: head for (ax, ay) turning at no more than 'rate' rad/s (less when slow), easing speed toward vT; returns the new position
@@ -6140,29 +6337,46 @@ setEnv(ui('env').value);
     return [o.x + Math.cos(o.psi) * o.v * dt, o.y + Math.sin(o.psi) * o.v * dt]; };
   const uPose = (u, s, l, dir) => { const [x, y] = riverAt(s, l), [x2, y2] = riverAt(s + dir * 30, l), psi = Math.atan2(y2 - y, x2 - x); return [x, y, psi]; };
   const tugPose = (b, sideSgn) => { const c = Math.cos(b.psi), sn = Math.sin(b.psi), a = -b.L / 2 + 95 / 2 - 8, lat = sideSgn * (b.B / 2 + 32 / 2 + 1); return [b.x + c * a - sn * lat, b.y + sn * a + c * lat, b.psi]; };
-  window.j4Step = dt => { if (!J.on || dt <= 0) return; J.T += dt;
+  window.j4Step = dt => { if (dt <= 0) return; cookStep(dt);
+    if (!J.on) { if (FW.built && (FW.act.length || FW.shells.length)) fwStep(dt); return; } J.T += dt;
     const ph = J.phase;
     if (ph === 'sunk') { for (const o of J4S) { o.sinkZ = (o.sinkZ || 0) + dt * 9; place(o, o.x, o.y, o.psi); } if (t - J.sinkT > 3) { for (const o of [...J4S]) drop(o); J.units = []; J.cops = []; J.phase = 'cancel'; } }
+    // knocks first: a tug lashed alongside moves with its barge (its bumps go to the pair), otherwise each hull takes its own
+    if (ph !== 'sunk') { for (const u of J.units) { const b = u.barge, tg = u.tug;
+        if (b && tg && LASHED[u.state]) { b.bx += tg.bx * 0.5; b.by += tg.by * 0.5; b.bvx += tg.bvx * 0.6; b.bvy += tg.bvy * 0.6; b.bvyaw += tg.bvyaw * 0.3; b.bvroll += tg.bvroll * 0.3; tg.bx = tg.by = tg.bvx = tg.bvy = tg.bvyaw = tg.bvroll = 0; }
+        else if (tg) knock(tg, dt);
+        if (b) knock(b, dt); }
+      for (const c of J.cops) knock(c, dt);
+      for (const u of [...J.units]) { if (u.barge && offCourse(u.barge)) loose(u.barge); if (u.tug && J4S.includes(u.tug) && !LASHED[u.state] && offCourse(u.tug)) loose(u.tug); }
+      for (const c of [...J.cops]) if (offCourse(c)) loose(c); }
+    // a tug lashed on a quarter: placed off the barge as it is actually lying (knocks included)
+    const lash = (tg, b, psiB) => { const P = tugPose({ x: b.x, y: b.y, psi: psiB, L: b.L, B: b.B }, -1), A = tugPose({ x: b.x + b.ox, y: b.y + b.oy, psi: psiB + b.opsi, L: b.L, B: b.B }, -1);
+      tg.ox = A[0] - P[0]; tg.oy = A[1] - P[1]; tg.opsi = b.opsi; tg.ovx = tg.ovy = tg.ovyaw = 0; place(tg, P[0], P[1], P[2]); };
     // units: run down the channel to their spots, the tug lashed on the barge's starboard quarter
     let placed = 0;
     for (const u of J.units) { const b = u.barge, tg = u.tug;
+      if (!b && !tg) { u.state = 'gone'; continue; }
+      if (!b) {                                  // its barge has gone off on its own: a tug standing off waits there; one that would take it home just leaves
+        if ((u.state === 'drop' || u.state === 'held') && u.hold) place(tg, tg.x + (u.hold[0] - tg.x) * Math.min(1, dt * 0.3), tg.y + (u.hold[1] - tg.y) * Math.min(1, dt * 0.3), tg.psi);
+        else { loose(tg); u.state = 'gone'; } continue; }
+      if (!tg && u.state !== 'held' && u.state !== 'drop') { loose(b); u.state = 'gone'; continue; }   // no tug to move it: it drifts
       if (u.state === 'in') {                    // steered like a boat: a heading that turns at a limited rate, aimed down the channel, then at its spot
         const sNow = riverS(b.x, b.y), T = riverAt(u.sT, u.lT), dT = Math.hypot(T[0] - b.x, T[1] - b.y), sa = sNow + 450, lane = s2 => midAt(s2) + (u.lT - midAt(s2)) * cl01(1 - (u.sT - s2) / 1500);
         const aim = dT < 700 ? T : riverAt(Math.min(sa, u.sT), lane(Math.min(sa, u.sT))); let vT = Math.max(0, Math.min(70, dT * 0.05 + 1));
         const lead = J.units[J.units.indexOf(u) - 1]; if (lead && lead.barge) { const gap = Math.hypot(lead.barge.x - b.x, lead.barge.y - b.y); if (gap < 650) vT = Math.min(vT, Math.max(0, (gap - 420) * 0.08)); }
-        const [x, y] = steerTo(b, aim[0], aim[1], vT, 0.08, 3, dt); place(b, x, y, b.psi); const [tx, ty] = tugPose(b, -1); place(tg, tx, ty, b.psi);
-        u.s = riverS(b.x, b.y); if (dT < 14 && b.v < 4) { u.state = 'drop'; u.dT = 0; b.v = 0; const c = Math.cos(b.psi), sn = Math.sin(b.psi); u.hold = [b.x + sn * 260 - c * 160, b.y - c * 260 - sn * 160]; } }
-      else if (u.state === 'drop' || u.state === 'held') { place(b, b.x, b.y, b.psi); const e = cl01((u.dT += dt) / 25), [tx, ty] = tugPose(b, -1);   // the tug lets go and stands off
-        place(tg, tx + (u.hold[0] - tx) * e * e * (3 - 2 * e), ty + (u.hold[1] - ty) * e * e * (3 - 2 * e), b.psi); if (e >= 1) u.state = 'held'; }
+        const [x, y] = steerTo(b, aim[0], aim[1], vT, 0.08, 3, dt); place(b, x, y, b.psi); lash(tg, b, b.psi);
+        u.s = riverS(b.x, b.y); if (dT < 14 && b.v < 4) { u.state = 'drop'; u.dT = 0; b.v = 0; const c = Math.cos(b.psi), sn = Math.sin(b.psi); u.hold = [b.x + sn * 260 - c * 160, b.y - c * 260 - sn * 160]; u.t0 = [tg.x, tg.y]; } }
+      else if (u.state === 'drop' || u.state === 'held') { place(b, b.x, b.y, b.psi);   // the tug lets go and stands off
+        if (tg) { const e = cl01((u.dT += dt) / 25), k = e * e * (3 - 2 * e), s0 = u.t0 || tugPose(b, -1); place(tg, s0[0] + (u.hold[0] - s0[0]) * k, s0[1] + (u.hold[1] - s0[1]) * k, b.psi); if (e >= 1) u.state = 'held'; } else u.state = 'held'; }
       else if (u.state === 'makeup') { const e = cl01((u.mT = (u.mT || 0) + dt) / 20); place(b, b.x, b.y, b.psi);   // back alongside, the other quarter now: they go back north
-        const back = b.psi + Math.PI, bb = { x: b.x, y: b.y, psi: back, L: b.L, B: b.B }, [tx, ty] = tugPose(bb, -1), sx = u.hold ? u.hold[0] : tg.x, sy = u.hold ? u.hold[1] : tg.y, k = e * e * (3 - 2 * e);
-        place(tg, sx + (tx - sx) * k, sy + (ty - sy) * k, b.psi + (Math.atan2(Math.sin(back - b.psi), Math.cos(back - b.psi))) * k);
+        const back = b.psi + Math.PI, bb = { x: b.x + b.ox, y: b.y + b.oy, psi: back + b.opsi, L: b.L, B: b.B }, [tx, ty] = tugPose(bb, -1), sx = u.hold ? u.hold[0] : tg.x, sy = u.hold ? u.hold[1] : tg.y, k = e * e * (3 - 2 * e);
+        place(tg, sx + (tx - tg.ox - sx) * k, sy + (ty - tg.oy - sy) * k, b.psi + (Math.atan2(Math.sin(back - b.psi), Math.cos(back - b.psi))) * k);
         if (e >= 1) { u.state = 'out'; u.s = riverS(b.x, b.y); u.l = riverL(b.x, b.y); b.psi = back; b.v = 0; } }
       else if (u.state === 'out' || u.state === 'leave') {                         // up river and away, steering, keeping clear of the convoy ahead
         const sNow = riverS(b.x, b.y), aim = riverAt(sNow - 450, midAt(sNow - 450)); let vT = 70;
         for (const o of J.units) if (o !== u && o.barge && (o.state === 'out' || o.state === 'makeup' || o.state === 'held')) { const os = riverS(o.barge.x, o.barge.y), gap = sNow - os;
           if (gap > 0 && gap < 700 && Math.abs(riverL(o.barge.x, o.barge.y) - riverL(b.x, b.y)) < 250) vT = Math.min(vT, Math.max(0, (gap - 420) * 0.08)); }
-        const [x, y] = steerTo(b, aim[0], aim[1], vT, 0.08, 3, dt); place(b, x, y, b.psi); const [tx, ty] = tugPose(b, -1); place(tg, tx, ty, b.psi); u.s = riverS(b.x, b.y);
+        const [x, y] = steerTo(b, aim[0], aim[1], vT, 0.08, 3, dt); place(b, x, y, b.psi); lash(tg, b, b.psi); u.s = riverS(b.x, b.y);
         if (u.s < -2600 || u.s > S_SOUTH + 6000) { drop(b); drop(tg); u.barge = u.tug = null; u.state = 'gone'; } }
       if (u.state === 'held') placed++; }
     J.units = J.units.filter(u => u.state !== 'gone');
@@ -6173,12 +6387,15 @@ setEnv(ui('env').value);
       const [x, y] = steerTo(c, aim[0], aim[1], vT, 0.35, 6, dt); place(c, x, y, c.psi); c.s = riverS(c.x, c.y);
       if (going && dT < 60) { drop(c); c.state = 'gone'; } }
     J.cops = J.cops.filter(c => c.state !== 'gone');
+    // none of the show's boats left on their course: it's over (the sky eases back)
+    if ((ph === 'setup' || ph === 'ready' || ph === 'show' || ph === 'finish') && !J.units.length && !J.cops.length) {
+      J.phase = 'cancel'; FW.shells.length = 0; restoreTraffic(); blendBack(); note('July 4th: none of the show boats are on course any more'); setBtn(); }
     // keep the zones clear: other boats are eased out sideways
-    if (ph === 'setup' || ph === 'ready' || ph === 'show' || ph === 'finish') for (const o of [...NPCS, ...TRAF]) for (const [zx, zy] of J.zones) { const dx = o.x - zx, dy = o.y - zy, d = Math.hypot(dx, dy);
+    if (ph === 'setup' || ph === 'ready' || ph === 'show' || ph === 'finish') for (const o of [...NPCS, ...TRAF]) if (!o.j4loose) for (const [zx, zy] of J.zones) { const dx = o.x - zx, dy = o.y - zy, d = Math.hypot(dx, dy);
       if (d < 520 && d > 1) { const PX = [-AX[1], AX[0]], side = Math.sign(dx * PX[0] + dy * PX[1]) || 1; o.x += PX[0] * side * 9 * dt; o.y += PX[1] * side * 9 * dt; } }
     // destructive actions reaching them: a tidal wave, a laser ring
-    if (ph !== 'cancel' && ph !== 'cleanup') for (const o of J4S) { if (TW.list.length && tidal(o.x, o.y) > 2) { sinkAll(false); return; }
-      if (window.LZ) for (const R0 of LZ.rings) if (Math.hypot(o.x - R0.cx, o.y - R0.cy) < R0.r) { sinkAll(false); return; } }
+    if (ph !== 'cancel' && ph !== 'cleanup' && ph !== 'sunk') for (const o of J4S) { const p = o.g.position; if (TW.list.length && tidal(p.x, p.y) > 2) { sinkAll(false); return; }
+      if (window.LZ) for (const R0 of LZ.rings) if (Math.hypot(p.x - R0.cx, p.y - R0.cy) < R0.r) { sinkAll(false); return; } }
     // phases
     if (ph === 'setup') { if (crowd) crowd.geometry.setDrawRange(0, Math.floor(crowdN * cl01(J.T / 200)));
       if (placed === J.units.length || J.T > 900) { J.phase = 'ready'; J.readyT = J.T; note('July 4th: everything is in place'); } }
@@ -6188,16 +6405,17 @@ setEnv(ui('env').value);
         for (const u of J.units) { u.state = 'makeup'; u.mT = 0; } for (const c of J.cops) { c.state = 'leave'; c.lightsOn = false; } roadClosure(false); J.quiet = false; setBtn(); } }
     else if (ph === 'cleanup' || ph === 'cancel') { if (crowd && crowd.visible) { const n = crowd.geometry.drawRange.count; crowd.geometry.setDrawRange(0, Math.max(0, n - Math.ceil(crowdN * dt / 90))); }
       if (!J.units.length && !J.cops.length) { if (J.save) blendBack(); else { finishAll(); note('July 4th is over'); } } }
-    if (J.blend) { const B = J.blend, k = cl01((B.T += dt) / 60), e = k * k * (3 - 2 * k); window.LIVE_U = B.u0 + (B.tgt - B.u0) * e;
+    if (J.blend) { const B = J.blend, k = cl01((B.T += dt) / 60), e = k * k * (3 - 2 * k); window.LIVE_U = (((B.u0 + (B.to - B.u0) * e) % 1) + 1) % 1;
       if (window.J4CLOUD) window.J4CLOUD = Object.assign({}, J4CLOUD, { L: Math.max(0.02, J4CLOUD.L * (1 - dt / 20)) }); if (k >= 1) restoreWorld(); }
-    else if (J.on && ph !== 'cancel') sky();
+    else if (J.on && ph !== 'cancel') sky(dt);
     fwStep(dt); };
   // ---- every frame: flashing police lights, barge work lights, the glow of the bursts on the city, the water, the smoke and the crowds
-  window.j4FX = () => { if (!J.on && !FW.flash) return; const tt = performance.now() / 1000, night = NIGHT.u.value > 0.3;
+  window.j4FX = () => { if (!J.on && !FW.flash && !FW.act.length && !J.loose.length) return; const tt = performance.now() / 1000, night = NIGHT.u.value > 0.3;
     for (const c of J.cops) c.bar.forEach((sp, i) => { sp.visible = c.lightsOn; if (c.lightsOn) { const ph2 = (tt * 2.4 + i * 0.5) % 1; sp.material.opacity = (i < 2 ? ph2 < 0.3 : (ph2 > 0.5 && ph2 < 0.75)) ? 1 : 0.05; } });
     for (const u of J.units) if (u.barge) for (const sp of u.barge.lights) sp.visible = night;
+    for (const b of J.loose) for (const sp of b.wlights || []) sp.visible = night && !b.sinkStart;
     { const firing = J.phase === 'show' || J.phase === 'finish', tgt = firing ? 0.12 : 1; J.ringK = (J.ringK ?? 1) + (tgt - (J.ringK ?? 1)) * 0.03; const step6 = Math.floor(tt * 6), RWB = [[1, 0.12, 0.08], [1, 1, 1], [0.15, 0.35, 1]];
-      for (const u of J.units) { const r = u.barge && u.barge.ring; if (!r) continue; const c = r.geometry.attributes.color, n = c.count;
+      for (const r of [...J.units.map(u => u.barge && u.barge.ring), ...J.loose.map(b => !b.sinkStart && b.ring)]) { if (!r) continue; const c = r.geometry.attributes.color, n = c.count;
         for (let i = 0; i < n; i++) { const q = RWB[((i + step6) % 3 + 3) % 3], k = J.ringK * (night ? 1 : 0.6); c.setXYZ(i, q[0] * k, q[1] * k, q[2] * k); } c.needsUpdate = true; } }
     if (FW.built) { const sz = new THREE.Vector2(); renderer.getDrawingBufferSize(sz); fwMat.uniforms.uScale.value = sz.y / (2 * Math.tan(camera.fov * Math.PI / 360)); }
     FW.flash *= 0.86; FW.fr *= 0.86; FW.fg *= 0.86; FW.fb *= 0.86; const f = Math.min(1.5, FW.flash), k = FW.flash > 1e-3 ? 1 / FW.flash : 0;
