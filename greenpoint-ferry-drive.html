@@ -17,6 +17,8 @@
   #panel .sub { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
   label { display: block; margin: 8px 0 2px; font-size: 12px; color: var(--muted); }
   label b { color: var(--ink); font-weight: 600; float: right; }
+  button.snap { float: right; margin: -3px 8px 0 0; padding: 1px 7px; font-size: 11px; line-height: 16px; width: auto; }
+  button.snap.on { opacity: 0.45; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   select, button { width: 100%; margin-top: 2px; padding: 5px 6px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; }
   select option { color: #1d2830; }
@@ -100,7 +102,7 @@
     <input id="twS" type="range" min="15" max="90" step="1" value="45" title="Wave speed" style="flex:1;min-width:0"><b id="twSV" style="font-size:11px;min-width:34px">45 kn</b></div>
   <div class="row" style="gap:6px;margin-top:6px;justify-content:flex-end"><button id="j4Btn" title="July 4th: a fireworks show on the river (press again to call it off)" style="flex:0 0 auto;width:auto;margin:0;padding:1px 6px;font-size:10px;line-height:1.3;white-space:nowrap">🎆 July 4th</button></div>
   <label class="check"><input type="checkbox" id="live" checked> Live NYC conditions</label>
-  <details style="margin-top:4px;font-size:11px"><summary>Keys</summary>W A S D or arrows steer, Q E thrusters, Space all stop, C camera (<span id="camName">chase</span>), R back to Greenpoint, F push or release a barge, L spotlight, H settings, X fast travel, T tidal wave, K mass destruction, P lasers. Coast Guard boat: G fires the bow gun (hold), V fires its laser (45 s recharge). Dock bow-in at any landing: line up with its frame and come in slowly.</details>
+  <details style="margin-top:4px;font-size:11px"><summary>Keys</summary>W A S D or arrows steer, Q E thrusters, Space all stop, C camera (<span id="camName">chase</span>), R back to Greenpoint, F push or release a barge (the fireworks tug: lash on or let go of its barge), G fireworks (the fireworks tug: everything at once, even when let go), L spotlight, H settings, X fast travel, T tidal wave, K mass destruction, P lasers. Coast Guard boat: G fires the bow gun (hold), V fires its laser (45 s recharge). Dock bow-in at any landing: line up with its frame and come in slowly.</details>
   </div>
 </div>
 <div id="panel">
@@ -114,6 +116,7 @@
     <option value="cg">Coast Guard</option>
     <option value="tug">Tug</option>
     <option value="plane">Seaplane</option>
+    <option value="fwtug">Fireworks barge + tug</option>
   </select>
   <label for="wx">Weather</label>
   <div class="row" style="align-items:center;gap:6px">
@@ -151,8 +154,9 @@
   <input id="dir" type="range" min="0" max="359" step="1" value="359">
   <label for="tide">Tide <b id="tideV"></b></label>
   <input id="tide" type="range" min="-3" max="3" step="0.1" value="0">
-  <label for="speed">Playback speed <b id="speedV"></b></label>
-  <input id="speed" type="range" min="0.1" max="10" step="0.05" value="1">
+  <label for="speed">Playback speed <b id="speedV"></b><button id="speed1" class="snap" title="Back to real time (or double-click the slider)">1×</button></label>
+  <input id="speed" type="range" min="0.1" max="10" step="0.05" value="1" list="speedTicks">
+  <datalist id="speedTicks"><option value="1"></option></datalist>
   <div class="row"><button id="pause">Pause</button><button id="reset">Reset view</button></div>
   <div id="readout"></div>
 </div>
@@ -1315,7 +1319,7 @@ function resetView() { camera.position.set(-99, -244, 119); controls.target.set(
 resetView();
 const hemi = new THREE.HemisphereLight(0xffffff, 0x555555, 0.75); scene.add(hemi);
 // ---- night mode helpers: lit windows drawn by a shader on building faces, glow points for lamps and bridge lights
-const NIGHT = { u: { value: 0 }, glow: [], lamps: [], bridge: [], fdr: [], refl: [], wmats: {} };
+const NIGHT = { u: { value: 0 }, glow: [], lamps: [], bridge: [], fdr: [], refl: [], wmats: {}, pools: [], poolZones: [], emis: [] };   // pools: [x, y, z, r] light on the ground; emis: [hex, glow color, strength]
 function windowize(m) {                // windows on vertical faces from world position: floors every 11 ft, bays every 9 ft, some lit
   m.onBeforeCompile = sh => {
     sh.uniforms.uNight = NIGHT.u;
@@ -1386,7 +1390,7 @@ const DONUTS = [[D.hl + 26, -17.4], [-D.hl - 26, -18.5]].map(([x, y]) => {
   return { x, y, ring, z: 0, v: 0 };
 });
 
-// ---------------------------------------------------------------- coast (traced from the satellite view)
+// ---------------------------------------------------------------- coast
 const LAND_Z = 9;
 // muted waterfront colors (the same in both schemes)
 const COAST = { bank: 0xc4bfb4, bridge: 0x7d848a, qbSteel: 0xcdb896, qbDeck: 0x4a403a, qbStone: 0xb3aa98, wbSteel: 0x7b8086, wbStone: 0x9d968a, paving: 0xc9c4ba, grass: 0x8f9c79, gravel: 0xb9b1a1, sand: 0xd3c9b1, rock: 0x7b756c, planter: 0xb4afa7,
@@ -1467,7 +1471,7 @@ slab(pStart, pEnd, PW, D.PIER_Z - 2, D.PIER_Z, 'pier');
   { const xs = P.warehouse.map(p => p[0]), ys = P.warehouse.map(p => p[1]);
     box(Math.min(...xs) + 1, Math.max(...xs) - 1, Math.min(...ys) + 1, Math.max(...ys) - 1, 40, 41, PAL.roof);
     const [a, b] = P.mural, cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256;
-    // an original river-scene mural (placeholder for the real one): sun, gulls, a ferry on rolling waves
+    // an original river-scene mural: sun, gulls, a ferry on rolling waves
     const g = cv.getContext('2d'), INK = '#24272b', CREAM = '#e8e3d6', TEAL = '#7f9a98';
     g.fillStyle = CREAM; g.fillRect(0, 0, 1024, 256);
     g.fillStyle = '#d9cfb8'; g.beginPath(); g.arc(800, 92, 58, 0, 6.3); g.fill();                       // sun
@@ -1627,6 +1631,7 @@ function waterShader(m, isPatch) {
     Object.assign(sh.uniforms, WU, { uPatch: { value: isPatch ? 1 : 0 } });
     sh.vertexShader = 'varying vec3 vWP_;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vWP_ = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = `uniform float uOn, uT, uDir, uLen, uAmp, uPatch; uniform vec3 uSky; uniform vec2 uPC; varying vec3 vWP_;
+      uniform sampler2D uSh; uniform vec2 uShLo, uShSize; uniform float uShLk;
       vec2 rip_(vec2 p, float L, float a, float th, float ph) { float k = 6.2832 / L; vec2 d = vec2(cos(th), sin(th));
         return a * k * cos(k * dot(d, p) - sqrt(32.17 * k) * uT + ph) * d; }
       ` + sh.fragmentShader
@@ -1642,6 +1647,17 @@ function waterShader(m, isPatch) {
         vec3 V_ = normalize(cameraPosition - vWP_), N_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
         float f_ = 0.04 + 0.96 * pow(1.0 - clamp(dot(N_, V_), 0.0, 1.0), 5.0);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky, clamp(f_ * 1.1, 0.0, 0.85));
+      }
+      {   // the shore's edge: murkier, greener water close in; a foam line at the edge's toe that laps with the waves; shade under the decks
+        vec2 su_ = (vWP_.xy - uShLo) / uShSize, sv_ = texture2D(uSh, su_).rg; float d_ = sv_.r * 64.0 - 8.0;
+        if (su_.x < 0.002 || su_.x > 0.998 || su_.y < 0.002 || su_.y > 0.998) { sv_ = vec2(1.0, 0.0); d_ = 56.0; }   // past the traced map: open water
+        float near_ = (1.0 - smoothstep(0.0, 120.0, d_)) * step(-6.0, d_);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.8, 0.88, 0.76), 0.5 * near_);
+        float fw_ = 2.5 + 3.5 * uAmp, lap_ = 0.5 + 0.5 * sin(d_ * 1.3 - uT * 1.9 + sin(vWP_.x * 0.11 + vWP_.y * 0.07) * 2.0);
+        float br_ = fract(sin(dot(floor(vWP_.xy * 0.7), vec2(12.9898, 78.233))) * 43758.5453);
+        float foam_ = (1.0 - smoothstep(0.0, fw_, d_)) * step(-1.0, d_) * (0.45 + 0.55 * lap_) * (0.75 + 0.25 * br_);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.92, 0.94, 0.93) * (1.0 - 0.75 * uShLk), clamp(foam_ * (0.45 + 0.4 * uAmp), 0.0, 0.8));
+        gl_FragColor.rgb *= 1.0 - 0.5 * sv_.g;
       }
       #include <fog_fragment>`);
   };
@@ -1665,7 +1681,7 @@ function placePatch(cx, cy) {
   else { flat = new THREE.Mesh(new THREE.ShapeGeometry(sh), flatMat); flat.frustumCulled = false; scene.add(flat); }
 }
 
-// ---------------------------------------------------------------- the banks (placeholder land), traced from the map
+// ---------------------------------------------------------------- the banks, traced from the map
 { const pos = [], lz = LAND_Z;
   for (const tri of RIVER.landtris) for (const [x, y] of tri) pos.push(x, y, lz);
   for (const ring of RIVER.landrings) for (let k = 0; k + 1 < ring.length; k++) {      // walls down to below the water
@@ -1675,14 +1691,45 @@ function placePatch(cx, cy) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
   const m = new THREE.Mesh(g, mat(COAST.bank)); m.material.side = THREE.DoubleSide; scene.add(m);
 }
-{ // land skirt around the mapped area (the river runs on to the fog inside it)
-  const x0 = RLO[0], y0 = RLO[1], x1 = x0 + RNX * RRES, y1 = y0 + RNY * RRES, B = 80000, V = (a, b) => new THREE.Vector2(a, b);
-  const sh = new THREE.Shape([V(-B, -B), V(B, -B), V(B, B), V(-B, B)]);
-  sh.holes.push(new THREE.Path([V(x0, y0), V(x0, y1), V(x1, y1), V(x1, y0)]));
+// ---------------------------------------------------------------- the river past the traced map, to look at only (the ferry's way ends at the
+// map's edge): north, both channels around the rest of Roosevelt Island to its tip, then one river past Hallets Point to Hell Gate (east,
+// between Astoria and Wards Island) and the Harlem River (north); south, past the Manhattan and Brooklyn Bridges to the Battery and out into
+// the harbor around Governors Island. Shapes in the river frame (s along, l across).
+const EXT = (() => { const PX = [-AX[1], AX[0]], W = (s, l) => [NMID[0] + AX[0] * s + PX[0] * l, NMID[1] + AX[1] * s + PX[1] * l];
+  const X0 = RLO[0], Y0 = RLO[1], X1 = X0 + RNX * RRES, Y1 = Y0 + RNY * RRES;
+  const runs = x => { const r = []; let a = null; for (let y = Y0 + 4; y < Y1; y += 4) { const w = sdfAt(x, y) > 0; if (w && a === null) a = y; else if (!w && a !== null) { r.push([a, y - 4]); a = null; } } if (a !== null) r.push([a, Y1]); return r; };
+  const L = runs(X0 + 6), R = runs(X1 - 6);                     // the channels where they meet the edge (two at the north end, one at the south)
+  const yM = L[0][0] - 2, yRw = L[0][1] + 2, yRe = L[L.length - 1][0] - 2, yQ = L[L.length - 1][1] + 2, yMs = R[0][0] - 2, yB = R[0][1] + 2;
+  // the channels run about 80,000 ft out, inside the land skirt (200,000 ft out)
+  const north = [[-8000, -560], [-11000, -610], [-13500, -640], [-16500, -660], [-22000, -700], [-79000, -900], [-79000, -150], [-22000, 60], [-18600, 150],
+                 [-18900, 1900], [-18200, 3900], [-16200, 5700], [-14000, 6400], [-12900, 7200], [-12900, 10500], [-13500, 30000], [-14000, 79000],
+                 [-10500, 79000], [-10600, 30000], [-10800, 10500], [-10900, 6000], [-10700, 4000], [-10400, 2400], [-10000, 1550], [-9450, 1300],
+                 [-8700, 1650], [-7700, 2150], [-6700, 2260]].map(([s, l]) => W(s, l));
+  const south = [[26500, 1400], [28000, 1500], [30500, 1900], [33000, 2600], [39000, 4200], [52000, 9000], [79000, 14000], [79000, -40000], [52000, -22000],
+                 [39000, -7000], [31500, -4200], [30500, -1600], [29700, -960], [27500, -880]].map(([s, l]) => W(s, l));
+  const nPoly = [[X0, yM], ...north, [X0, yQ]], sPoly = [[X1, yB], ...south, [X1, yMs]];
+  // islands: the north end of Roosevelt Island (to its lighthouse), Governors Island; Wards and Randalls Islands as park (on the land)
+  const ri = [[X0, yRw], ...[[-7000, 420], [-8150, 520], [-8800, 690], [-8650, 880], [-7300, 1040]].map(([s, l]) => W(s, l)), [X0, yRe]];
+  const blob = (cs, cl, rs, rl, n = 24, wob = 0.07) => Array.from({ length: n }, (_, k) => { const a = k / n * 6.283, r = 1 + wob * Math.sin(3 * a + 1) + wob * 0.6 * Math.sin(5 * a); return W(cs + Math.cos(a) * rs * r, cl + Math.sin(a) * rl * r); });
+  const gov = blob(32000, 250, 1300, 820);                                              // Governors Island, rounded
+  const wards = [[-12650, 20], [-12420, 900], [-12520, 2500], [-12450, 4500], [-13200, 5300], [-15000, 4800], [-16800, 3600], [-17700, 1800], [-17300, 300], [-15500, -20], [-13800, -20]].map(([s, l]) => W(s, l));   // Wards and Randalls Islands
+  const hole = [[X0, Y0], [X0, yM], ...north, [X0, yQ], [X0, Y1], [X1, Y1], [X1, yB], ...south, [X1, yMs], [X1, Y0]];
+  const dSeg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], f = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - a[0] - f * dx, y - a[1] - f * dy); };
+  const near = (x, y, P, m) => { for (let k = 0; k < P.length; k++) if (dSeg(x, y, P[k], P[(k + 1) % P.length]) < m) return true; return false; };
+  // open water out here (with a margin), and the islands, kept clear of the proxy city
+  const wet = (x, y, m = 0) => (inside([x, y], nPoly) && !inside([x, y], ri) && !inside([x, y], wards) || inside([x, y], sPoly) && !inside([x, y], gov)) || (m > 0 && (near(x, y, nPoly, m) || near(x, y, sPoly, m)));
+  const clear = (x, y, m = 0) => wet(x, y, m) || inside([x, y], ri) || inside([x, y], gov) || inside([x, y], wards) || (m > 0 && (near(x, y, wards, m) || near(x, y, ri, m) || near(x, y, gov, m)));
+  return { nPoly, sPoly, ri, gov, wards, hole, wet, clear, X0, X1 }; })();
+{ // land skirt around the mapped area, open where the river runs on past it
+  const B = 200000, V = ([a, b]) => new THREE.Vector2(a, b);
+  const sh = new THREE.Shape([[-B, -B], [B, -B], [B, B], [-B, B]].map(V)); sh.holes.push(new THREE.Path(EXT.hole.map(V)));
   const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: LAND_Z + 12, bevelEnabled: false }), mat(COAST.bank));
   m.position.z = -12; scene.add(m);
+  for (const P of [EXT.ri, EXT.gov, EXT.wards]) { const im = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(P.map(V)), { depth: LAND_Z + 12, bevelEnabled: false }), mat(COAST.bank)); im.position.z = -12; scene.add(im); }
+  for (const P of [EXT.gov, EXT.wards]) { const g = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(P.map(V))), cmat(COAST.grass)); g.position.z = LAND_Z + 0.3; scene.add(g); }
+  for (const P of [EXT.nPoly, EXT.sPoly]) { const w = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(P.map(V))), flatMat); w.position.z = -0.4; w.frustumCulled = false; scene.add(w); }   // still water, just under the wave patch
 }
-// ---------------------------------------------------------------- the bridges (rough): members collected per material, drawn instanced
+// ---------------------------------------------------------------- the bridges: members collected per material, drawn instanced
 const BEAMS = {};                                                    // color -> list of [p, q, width, depth]
 function beam(p, q, w, d, col) { (BEAMS[col] = BEAMS[col] || []).push([p, q, w, d === undefined ? w : d]); }
 function flushBeams() {
@@ -1717,7 +1764,7 @@ function bridgeFrame(a, b) {                                         // point at
   return { L, at: (s, o, z) => [a[0] + ux * s - uy * o, a[1] + uy * s + ux * o, z] };
 }
 const DECK = 135;
-// Queensboro: cantilever truss on masonry piers at each shore and at both sides of Roosevelt Island (from photos).
+// Queensboro: cantilever truss on masonry piers at each shore and at both sides of Roosevelt Island.
 // Stone piers with a pointed arch between the two truss lines; steel towers above the deck topped by pinnacle finials;
 // the top chord sags from each tower top like a cable to a low, nearly flat stretch at mid-span and down to the deck at the
 // anchor ends; tan truss above a dark deck girder band.
@@ -1902,7 +1949,7 @@ function aim(obj, from, to) {       // place obj at 'from', local +x pointing at
 }
 
 
-// ---------------------------------------------------------------- the other ferry landings, roughed out from their satellite views
+// ---------------------------------------------------------------- the other ferry landings
 // Each has a local frame like Greenpoint's: x along the shore, y toward the shore, origin at the barge (or the pier end).
 const LAND_RAMPS = [], LAND_GWS = [], LAND_FLOATS = [];
 const bGeo = {}; for (const c in DATA.barge) bGeo[c] = unpack(DATA.barge[c]);
@@ -2023,7 +2070,7 @@ function boxBarge(L, F, HL, HW) {
 }
 // East 34th St: a pier with a big canopy, and two long barges off its end for the big ferries; three NYC Ferry berths
 function e34Landing(name, p) {
-  // Laid out from the satellite view: a fixed pier (about 160 x 58 ft) straight out from the esplanade under a long scalloped
+  // A fixed pier (about 160 x 58 ft) straight out from the esplanade under a long scalloped
   // canopy; a 100 ft barge just north of the pier end, a 130 ft barge south of it, a small float on the north barge's shore side,
   // and tall piles all around. NYC Ferry berths: the north side of the float and the outer end of each barge; the Seastreaks lie
   // alongside the river faces of the two barges, stern to stern.
@@ -2101,7 +2148,7 @@ const fGeo = {}; for (const k in DATA.ferries) fGeo[k] = DATA.ferries[k].parts.m
   fGeo.watertaxi = fGeo.circleline.concat(W.extra.map(p => unpack(p.mesh))); }
 // the seaplane: a Cessna Caravan on amphibious floats, white with navy and blue trim, nose toward +x, floats' keel at z = 0
 function buildSeaplane(body) {
-    // a Cessna 208 Caravan on amphibious floats, as flown from the East 23rd St seaplane base: about 42 ft long, 52 ft span.
+    // a Cessna 208 Caravan on amphibious floats, about 42 ft long, 52 ft span.
     // x forward (the propeller at the front), y to port, z up from the waterline. Lofted fuselage and floats, airfoil wings and tail.
     const W = 0xf4f5f2, NV = 0x1d2b5a, BL = 0x2d5fb4, GL = 0x1a2530, DK = 0x2a2c2e, MT = 0xb9bcbf;
     const mesh = (geo, mats, par = body) => { const m = new THREE.Mesh(geo, mats); par.add(m); return m; };
@@ -2227,9 +2274,13 @@ function makeSlot(s, type) {
            bx: 0, by: 0, byaw: 0, broll: 0, bvx: 0, bvy: 0, bvyaw: 0, bvroll: 0, adrift: false, strain: 0, lastHit: -9, brokeAt: -99 };
 }
 function setFerries() {
+  // leaving the fireworks tug (only this one): its barge stays where it is, let go, and carries on as an ordinary loose barge
+  { const pf = player(); if (pf && pf.fw && DRV.fwBarge) { const b = DRV.fwBarge; if (DRV.tow === b) DRV.tow = null; b.towed = false; b.hip = false; b.born = t; DRV.fwBarge = null; } }
   for (const sl of slots) scene.remove(sl.g);
   slots.length = 0;
-  slots.push(makeSlot(1, 'nycferry'), makeSlot(-1, { nyc: 'nycferry', taxi: 'watertaxi', mixed: 'circleline', cg: 'cgboat', tug: 'tugonly', plane: 'seaplane' }[ui('ferries').value]));
+  const v = ui('ferries').value;
+  slots.push(makeSlot(1, 'nycferry'), makeSlot(-1, { nyc: 'nycferry', taxi: 'watertaxi', mixed: 'circleline', cg: 'cgboat', tug: 'tugonly', plane: 'seaplane', fwtug: 'tugonly' }[v]));
+  if (v === 'fwtug') player().fw = true;
 }
 
 
@@ -2246,6 +2297,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyK' && !e.repeat && window.massDestruction) massDestruction();
   if (e.code === 'KeyP' && !e.repeat && window.pewPew) pewPew();
   if (e.code === 'KeyF' && !e.repeat && window.toggleTow) toggleTow();
+  if (e.code === 'KeyG' && !e.repeat && window.fwFire) fwFire();
   if (e.code === 'KeyL' && !e.repeat) window.PSPOT = !window.PSPOT;
   if (e.code === 'KeyV' && !e.repeat) keys.laser = true;
   if (e.code === 'KeyH' && !e.repeat) window.togglePanel();
@@ -2270,10 +2322,32 @@ function player() { return slots.find(f => f.s < 0); }
 const HOME = { name: 'Greenpoint', x: -(D.hl + 0.6), y: 0, psi: 0, lat: 9, home: true };
 function docks() { return [HOME, ...LANDINGS.flatMap(L => L.docks)]; }
 function dockPose(f, d = HOME) { const b = -f.cx; return { x: d.x - b * Math.cos(d.psi), y: d.y - b * Math.sin(d.psi) }; }   // boat center when the bow touches the frame
+// the fireworks tug starts (and respawns) in the middle of the river off Greenpoint,
+// lashed on the barge's starboard quarter as in the July 4th show. Respawning brings a new barge (the old one is taken away);
+// changing to another boat leaves the barge where it is (setFerries).
+const hipOff = b => [-b.L / 2 + 95 / 2 - 8, -(b.B / 2 + 32 / 2 + 1)];               // the tug's center from the barge's, along and across it
+function hipSpot(b) { const [a, l] = hipOff(b), c = Math.cos(b.psi), s = Math.sin(b.psi); return [b.x + c * a - s * l, b.y + s * a + c * l, b.psi]; }
+function fwSpawn(f) {
+  if (!window.newFwBarge) { setTimeout(() => { if (player() === f) resetDrive(); }, 400); return; }
+  if (DRV.fwBarge && TRAF.includes(DRV.fwBarge)) window.trafDespawn(DRV.fwBarge); DRV.fwBarge = null;
+  const s = riverS(DRV.x, DRV.y), [x, y] = riverAt(s, laneLat(s, 0)), psi = Math.atan2(AX[1], AX[0]);
+  const b = window.newFwBarge(x, y, psi); if (!b) return;
+  b.tugSave = { sh: -b.L / 2 - 47.5, tg: null, lights: [], stack: null };       // its stern notch, so another boat can push it once it is let go
+  const [tx, ty] = hipSpot(b); Object.assign(DRV, { x: tx, y: ty, psi, docked: false, at: null });
+  b.towed = true; b.hip = true; b.tow0 = null; DRV.tow = b; DRV.fwBarge = b; window.FWREADY = 0;
+}
+// G on the fireworks tug: its barge's fire control, works lashed on or let go, until the player respawns or changes boats.
+// Everything goes up at once; it is ready again a few seconds later.
+window.FWREADY = 0;
+window.fwFire = () => { const f = player(); if (!f || !f.fw) return; const b = DRV.fwBarge, say = m => window.condNote && condNote(m);
+  if (!b || !TRAF.includes(b) || b.sinkStart || b.cooked) { say('Your fireworks barge is gone'); return; }
+  if (t < FWREADY) { say('Fireworks reloading: ' + Math.ceil(FWREADY - t) + ' s'); return; }
+  if (window.fwVolley) { fwVolley(b); FWREADY = t + 3; say('Fireworks away'); } };
 function resetDrive() { BOOST = 0; DRV.air = false; DRV.alt = 0; DRV.h = undefined; if (DRV.crash) { DRV.crash = null; } { const pf = typeof player === 'function' && player(); if (pf) pf.g.visible = true; } DRV.fx = undefined; if (DRV.tow) { DRV.tow.towed = false; DRV.tow = null; }
   const f = player(); if (!f) return;
   const p = dockPose(f);
   Object.assign(DRV, { thr: 0, rud: 0, u: 0, v: 0, r: 0, psi: 0, x: p.x, y: p.y, dx: 0, dy: 0, cx: 0, cy: 0, docked: true, at: HOME });
+  if (f.fw) fwSpawn(f);
   for (const o of slots) if (o !== f) remoor(o);                       // R also ties the other ferry back up
 }
 
@@ -2293,6 +2367,8 @@ function buildObstacles() {
   for (const d of DONUTS) seg([d.x, d.y], [d.x, d.y], 3.5);
   for (const [x, y, top, r] of OLDPOSTS) seg([x, y], [x, y], r);              // old pier posts, above or below the water
   for (const L of LANDINGS) for (const s of L.obs) OBST.push(s);
+  for (const s of GANTRY_OBS) OBST.push(s);
+  for (const s of SHORE_OBS) OBST.push(s);                                      // the shore edges' outer toes (riprap, decks, steps, soft banks)                                     // the Long Island gantries' footings
   for (const s of RI_OBS) OBST.push(s);                                          // Roosevelt Island's tip, U Thant Island                // landing barges, piers, walkways
 }
 
@@ -2393,7 +2469,7 @@ function mooredStep(f, dt) {
   }
   f.bx += f.bvx * dt; f.by += f.bvy * dt; f.byaw += f.bvyaw * dt; f.broll += f.bvroll * dt;
   if (!f.adrift && f.s * f.bx < 0) { f.bx = 0; if (f.s * f.bvx < 0) f.bvx *= -0.2; }      // the pads stop it
-  // the same obstacle check as your boat: stop against the donut pile, the barge corner, the piers and anything else in reach
+  // the same obstacle check as the player's boat: stop against the donut pile, the barge corner, the piers and anything else in reach
   const baseX = f.s * (D.hl + 0.6 + f.off) + f.cx;
   for (let it = 0; it < 2; it++) {
     const px = baseX + f.bx, py = f.by, psi = f.byaw + (f.s > 0 ? Math.PI : 0);     // bow points at the barge
@@ -2475,6 +2551,23 @@ function crashStep(f, dt) {      // blow up (after the purple flash at the map e
   DRV.u = 0; DRV.vz = C.vz; DRV.alt = Math.max(0, f.z - eta(DRV.x, DRV.y, t)); DRV.fx = DRV.x; DRV.fy = DRV.y; DRV.fu = 0;
   f.g.position.set(DRV.x, DRV.y, f.z); f.g.rotation.set(f.roll, -f.pitch, DRV.psi); f.g.updateMatrixWorld(); f.off = 999; f.docked = false;
 }
+// the ferry's way ends at the traced map's north and south edges (the river runs on past them to look at): a hull that touches that line
+// goes the way of a seaplane flown off the map: a purple flash, a fireball, then back at the dock
+function pastEdge(f) { const c = Math.cos(DRV.psi), s = Math.sin(DRV.psi), m = 25;
+  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const x = DRV.x + c * a * f.L / 2 - s * b * f.B / 2; if (x < EXT.X0 + m || x > EXT.X1 - m) return true; } return false; }
+function startEdgeCrash(f) {
+  if (DRV.crash) return; DRV.crash = { t0: t, kind: 'boat', boomed: false, vx: DRV.u * Math.cos(DRV.psi) * 0.4, vy: DRV.u * Math.sin(DRV.psi) * 0.4 };
+  if (window.pflash) pflash(DRV.x, DRV.y, f.z + 12, 90, 1.1);
+  if (window.condNote) condNote('Your ' + (f.type === 'seaplane' ? 'seaplane' : 'boat') + ' left the map and blew up');
+}
+function edgeCrashStep(f, dt) {
+  const C = DRV.crash, age = t - C.t0, eng = engines[f.s]; if (eng) eng.A = 0; DRV.thr = 0; DRV.u = DRV.v = DRV.r = 0;
+  const dr = Math.exp(-2.5 * dt); C.vx *= dr; C.vy *= dr; DRV.x += C.vx * dt; DRV.y += C.vy * dt;
+  if (!C.boomed && age > 0.35) { C.boomed = true; if (window.fireball) fireball(DRV.x, DRV.y, f.z + 10, 60); if (window.splashAt) splashAt(DRV.x, DRV.y); f.g.visible = false; }
+  if (C.boomed && window.fireTrail) fireTrail(DRV.x, DRV.y, f.z + 2, dt, 0.6);
+  if (age > 2.2) { DRV.crash = null; f.g.visible = true; f.roll = f.pitch = 0; resetDrive(); const q = player().g.position; if (window.pflash) pflash(q.x, q.y, q.z + 10, 30, 0.6); return; }
+  f.g.position.set(DRV.x, DRV.y, f.z); f.g.updateMatrixWorld(); f.off = 999; f.docked = false;
+}
 function flyStep(f, dt) {
   if (DRV.crash) { crashStep(f, dt); return; }
   // in the air nothing on the water (wakes, hulls, docks) should touch it, so it keeps its own copy of position and speed
@@ -2514,6 +2607,7 @@ function driveStep(f, dt) {
   const side = (keys.sl ? 1 : 0) - (keys.sr ? 1 : 0);
   const bowX = () => DRV.x + Math.cos(DRV.psi) * -f.cx, bowY = () => DRV.y + Math.sin(DRV.psi) * -f.cx;
   const target = [-(D.hl + 0.6), 0];
+  if (DRV.crash && !DRV.air) { edgeCrashStep(f, dt); return; }
   if (f.type === 'seaplane') { seaplaneLights(f.lights, !DRV.docked && (DRV.air ? DRV.alt < 400 : DRV.u > 10)); f.prop.rotation.x += (0.3 + Math.abs(DRV.thr)) * 50 * dt; f.disc.material.opacity = DRV.docked && !DRV.thr ? 0 : 0.25;
     if (DRV.air || (!DRV.docked && DRV.u > 92 && keys.up)) { flyStep(f, dt); return; } }
   if (DRV.docked) {
@@ -2528,7 +2622,7 @@ function driveStep(f, dt) {
     const cgb = f.type === 'cgboat';
     const au = a - 0.0042 / (sk * sk) * DRV.u * Math.abs(DRV.u) - 0.05 / sk * DRV.u - (cgb ? 0.12 * Math.abs(DRV.r) * DRV.u : 0);   // the coast guard boat bleeds speed in hard turns
     // coast guard boat (waterjets): turns at up to about 22 degrees a second once it has way on (about a 200 ft radius at full speed),
-    // and can still pivot slowly from a standstill; the big boats steer as before
+    // and can still pivot slowly from a standstill
     const steer = (DRV.tow ? (f.type === 'tugonly' ? 0.8 : 0.45) : 1) * DRV.rud * (DRV.u < -1 ? -1 : 1) *
       (cgb ? 3.0 * 0.38 * Math.min(1, (Math.abs(DRV.u) + 8) / 24) : (0.07 + 0.2 * Math.min(1, Math.abs(DRV.u) / (VMAX * sk))));
     const ar = steer - (cgb ? 3.0 : 1.1) * DRV.r;
@@ -2544,6 +2638,7 @@ function driveStep(f, dt) {
     const fl = flowAt(DRV.x, DRV.y), kc = Math.min(1, dt * 2);
     DRV.cx += (fl[0] - DRV.cx) * kc; DRV.cy += (fl[1] - DRV.cy) * kc;
     DRV.x += (DRV.u * c - DRV.v * s + DRV.dx + DRV.cx) * dt; DRV.y += (DRV.u * s + DRV.v * c + DRV.dy + DRV.cy) * dt;
+    if (pastEdge(f)) { startEdgeCrash(f); edgeCrashStep(f, 0); return; }   // the invisible end of the ferry's way, where the traced map stops
     // docking: bow at a landing frame, lined up, coming in slowly
     let caught = null;
     for (const d of docks()) {
@@ -2689,7 +2784,7 @@ function step(dt, surface = true) {
   }
   // gangway: hinged at the pier, barge end on the platform
   out.gw = aim(gangway, PIER_HINGE, new THREE.Vector3(0, D.PLAT_Y1 - 2, D.PLAT_Z + bz));
-  tidalStep(dt); if (window.mdStep) mdStep(dt); landStep(dt); npcStep(dt); trafStep(dt); heliStep(dt); flotStep(dt); if (window.laserStep) laserStep(dt); if (window.fxStep) fxStep(dt); if (window.j4Step) j4Step(dt); smokeStep(dt); burnStep(dt); if (window.cgLaserStep) cgLaserStep(dt); if (window.playerWeapons) playerWeapons(dt);
+  tidalStep(dt); if (window.mdStep) mdStep(dt); landStep(dt); npcStep(dt); trafStep(dt); heliStep(dt); flotStep(dt); if (window.laserStep) laserStep(dt); if (window.fxStep) fxStep(dt); if (window.j4Step) j4Step(dt); if (window.shoreStep) shoreStep(dt); smokeStep(dt); burnStep(dt); if (window.cgLaserStep) cgLaserStep(dt); if (window.playerWeapons) playerWeapons(dt);
 }
 function readout() {
   const fmt = (v, d = 1) => (v >= 0 ? '+' : '') + v.toFixed(d);
@@ -2701,7 +2796,7 @@ function readout() {
 }
 
 // ---------------------------------------------------------------- ui
-function fixFog() { }                                                // (v7 fogged the water only; v8 fogs everything)
+function fixFog() { }
 function fixFogV7() {
   scene.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
     for (const m of ms) if (o !== water && o !== flat && m.fog !== false) { m.fog = false; m.needsUpdate = true; } });
@@ -2736,6 +2831,11 @@ function labels() {
 }
 for (const id of ['height', 'length', 'dir']) ui(id).addEventListener('input', () => { labels(); buildWaves(); });
 for (const id of ['tide', 'speed', 'offset']) ui(id).addEventListener('input', labels);
+// playback speed snaps to 1x: a pull toward it while dragging, the 1x button, a double-click on the slider
+{ const sp = ui('speed'), mark = () => ui('speed1').classList.toggle('on', +sp.value === 1);
+  sp.addEventListener('input', () => { if (Math.abs(+sp.value - 1) < 0.16) { sp.value = 1; labels(); } mark(); });
+  const one = () => { sp.value = 1; labels(); mark(); };
+  ui('speed1').addEventListener('click', e => { e.preventDefault(); one(); }); sp.addEventListener('dblclick', one); mark(); }
 for (const [id, k] of [['powN', '-1'], ['powS', '1']]) ui(id).addEventListener('input', () => { labels(); setPower(engines[k], +ui(id).value / 100); });
 for (const [id, k] of [['engN', '-1'], ['engS', '1']]) ui(id).addEventListener('change', () => {
   const e = engines[k], on = ui(id).checked;
@@ -2752,7 +2852,7 @@ ui('toggle').addEventListener('click', () => { const p = ui('panel'); p.classLis
 
 
 // ---------------------------------------------------------------- Roosevelt Island's southern tip (Four Freedoms Park, the Smallpox Hospital ruin) and U Thant Island
-const RI_OBS = [], RI_T = [];                                          // obstacles; trees [x, y, z, h, r, color]
+const RI_OBS = [], RI_T = [], GANTRY_OBS = [];                                          // obstacles; trees [x, y, z, h, r, color]
 let RI_S0 = 1e9;
 { const PX = [-AX[1], AX[0]], at = (s, l) => [NMID[0] + AX[0] * s + PX[0] * l, NMID[1] + AX[1] * s + PX[1] * l];
   // the tip: the southernmost land between the two channels below the Queensboro Bridge
@@ -2779,7 +2879,7 @@ let RI_S0 = 1e9;
   prism(band(0, 560, q => q.b - ins(q, 24), q => q.b), LAND_Z - 0.4, LAND_Z + 0.1, ROCK);
   prism(band(0, 540, q => q.a + ins(q, 24), q => q.b - ins(q, 24)), LAND_Z - 0.3, LAND_Z + 0.3, PAVE);  // white paths and plazas
   const lw = q => Math.max(5, (q.b - q.a) / 2 - 50);
-  // Four Freedoms Park in 3D (from aerials): the park stands on a raised platform; a wide stair climbs to it from the north,
+  // Four Freedoms Park in 3D: the park stands on a raised platform; a wide stair climbs to it from the north,
   // the triangular lawn slopes gently down toward The Room, white granite walks run beside the tree allees, and steep
   // riprap falls from the walks' outer edges into the river.
   const sm = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -2841,7 +2941,7 @@ let RI_S0 = 1e9;
   // U Thant Island: a riprap islet south of the tip, with a few shrubs and the lattice tower of light 17
   { const LIC = LANDINGS.find(L => L.name === 'Long Island City'), T = at(tipS, tipL);
     const mp = ([px, py]) => [py, px];                                              // map pixels (east right, south down) to the model's (x south, y east)
-    const A = mp([1012, 332]), B = mp([1445, 498]), C = mp([680, 760]);              // Room tip, LIC stop, Belmont Island on the reference map
+    const A = mp([1012, 332]), B = mp([1445, 498]), C = mp([680, 760]);              // Room tip, LIC stop, Belmont Island, in map pixels
     const mx = B[0] - A[0], my = B[1] - A[1], wx = LIC.x - T[0], wy = LIC.y - T[1], m2 = mx * mx + my * my;
     const ka = (wx * mx + wy * my) / m2, kb = (wy * mx - wx * my) / m2, cx0 = C[0] - A[0], cy0 = C[1] - A[1];
     const u0 = [T[0] + ka * cx0 - kb * cy0, T[1] + kb * cx0 + ka * cy0]; window.UTHANT = u0; const g = new THREE.Group(); g.position.set(u0[0], u0[1], 0); g.rotation.z = Math.atan2(AX[1], AX[0]); scene.add(g);
@@ -2874,10 +2974,11 @@ let RI_S0 = 1e9;
   window.riRecolor = S => { RI_T.forEach((b, i) => can.setColorAt(i, S.realCoast ? col.setHex(b[5]) : grayOf(b[5], S))); can.instanceColor.needsUpdate = true; };
 }
 
-// ---------------------------------------------------------------- around the landings, from aerial screenshots: shore edges in relief
+// ---------------------------------------------------------------- around the landings: shore edges in relief
 // (riprap slopes or bulkheads with railings), esplanades with lamps and trees, streets with sidewalks, parks, and landmark buildings.
 // Laid out per landing in its local frame: n = feet north along the shore, i = feet inland from the shoreline.
-const DCLEAR = [];                                                   // world quads [x0,y0..] kept clear of the placeholder city
+const DCLEAR = [];                                                   // world quads [x0,y0..] kept clear of the shoreline city
+const WF_DONE = [], SHORE_OBS = [], SHORE_OVR = [];                                  // shoreline points with detailed edges already; the new edges' obstacles
 { const BOX = {}, TREES = {};
   const BOXW = {}; let WIN = false;
   const dbox = (p, ang, w, d, z0, z1, col) => ((WIN ? BOXW : BOX)[col] = (WIN ? BOXW : BOX)[col] || []).push([p[0], p[1], z0, w, d, z1 - z0, ang]);
@@ -2916,6 +3017,7 @@ const DCLEAR = [];                                                   // world qu
     const m = new THREE.Mesh(g, cmat(col)); m.material.side = THREE.DoubleSide; scene.add(m); }
   // shoreline in relief, esplanade, railing, lamps and trees, over [n0, n1]; skip a gap around the landing's walkway
   function waterfront(C, n0, n1, kind, esW = 28) {
+    for (let n = n0; n <= n1; n += 10) WF_DONE.push(C.Ws(n, 0));
     if (kind === 'riprap') { mesh(strip(C, n0, n1, () => [[-9, -2], [3, LAND_Z + 0.2]]), RIPR);
       for (let n = n0; n < n1; n += 10) RI_OBS.push([...C.Ws(n, -6), ...C.Ws(n + 10, -6), 1.5]); }
     else { mesh(strip(C, n0, n1, () => [[-1.2, -3], [-1.2, LAND_Z + 0.4]]), BULK); }
@@ -2965,23 +3067,268 @@ const DCLEAR = [];                                                   // world qu
     for (const [n, i, w, d, h, c] of [[-560, 300, 110, 90, 380, GLASSD], [-300, 300, 95, 95, 470, GLASSL], [-30, 310, 100, 95, 490, GLASSD], [230, 300, 110, 95, 420, GLASSL], [490, 300, 95, 90, 340, BEIGE],
                                        [-560, 470, 120, 110, 160, BRICK], [-300, 480, 110, 120, 240, CONC], [-30, 480, 110, 110, 560, GLASSD], [230, 470, 120, 100, 300, BEIGE]]) tower(C, n, i, w, d, h, c, [40, CONC]);
   }
-  // Hunters Point South: riprap cove, the curved pavilion and the oval lawn north of the landing, the sand field,
-  // Center Blvd and the towers behind
+  // Hunters Point South Park (n north from the ferry landing, i inland; positions x1.15, heights and object sizes unscaled):
+  //   the corner pier at the ferry cove: hex-paver esplanade, low concrete parapet and white bollards on the river face (the shore
+  //   module's 'parapet' edge), the railing on the cove side, wood lounge chairs; the stepped wood deck with cafe umbrellas;
+  //   the pavilion under its folded white canopy (PV panels on its west part, angled white columns in V pairs, the glass building
+  //   under its east part); the sunken oval lawn (30 in wall, two steps) with its ring path; the big lawn raised around it and the
+  //   grove; the sand field south of the canopy and the path from the ferry; the beer garden; the dog run's striped seating steps,
+  //   the basketball court and the Borden Ave plaza by Center Blvd;
+  //   and south past the ferry, near 57th Ave, the Hunter's Point Viewpoint: a curved wedge of a deck ramping up from Center Blvd's
+  //   end to a cantilevered tip over the riprap, white railings with a light strip, a faceted white soffit, the slanted concrete
+  //   wall under it with its triangular support, the wetland pond and footbridge below, the zigzag path along the riprap.
   { const C = ctx(Lg('Hunters Point South'));
-    waterfront(C, -700, -40, 'riprap', 22); waterfront(C, 40, 600, 'bulkhead', 34);
-    for (let k = 0; k < 14; k++) { const a0 = k / 14, a1 = (k + 1) / 14, n = 140 + 170 * Math.sin(a0 * Math.PI) * 0 + a0 * 200;   // curved pavilion roof
-      C.rect(n, n + 200 / 14, 30 + 50 * Math.sin(a0 * Math.PI), 75 + 50 * Math.sin(a0 * Math.PI), LAND_Z + 22, LAND_Z + 25, 0xe8e6e0, false);
-      if (k % 3 === 0) C.rect(n, n + 2, 50 + 50 * Math.sin(a0 * Math.PI), 54 + 50 * Math.sin(a0 * Math.PI), LAND_Z, LAND_Z + 22, 0x6c7074, false); }
-    C.rect(40, 360, 34, 60, LAND_Z + 0.3, LAND_Z + 1.4, 0xb08f6a, false);                                       // boardwalk deck
-    { const cx = 360, ci = 200; for (let a = 0; a < 6.283; a += 0.21) for (let r = 0; r < 1; r += 0.2) {        // the oval lawn
-        const n = cx + Math.cos(a) * 190 * (r + 0.1), i = ci + Math.sin(a) * 110 * (r + 0.1); if (C.land(n, i)) C.rect(n - 18, n + 18, i - 14, i + 14, LAND_Z + 0.3, LAND_Z + 1.5, GRASS); } }
-    lawn(C, -60, 130, 40, 150, SAND, 0.6);
+    window.HPSC = C;
+    let hs = 52021; const hr = () => { hs = (hs * 1664525 + 1013904223) >>> 0; return hs / 4294967296; }, HR = (a, b) => a + hr() * (b - a);
+    const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, f) => a + (b - a) * f;
+    const toNI = (x, y) => { const dx = x - C.F.O[0], dy = y - C.F.O[1]; return [C.ns * (dx * C.F.X[0] + dy * C.F.X[1]), dx * C.F.Y[0] + dy * C.F.Y[1] - C.S0]; };
+    const wv = (dn, di) => [C.ns * dn * C.F.X[0] + di * C.F.Y[0], C.ns * dn * C.F.X[1] + di * C.F.Y[1]];
+    const angNI = (dn, di) => { const v = wv(dn, di); return Math.atan2(v[1], v[0]); };
+    const edgeI = (() => { const m = new Map(); return n => { const k = Math.round(n / 5) * 5; if (!m.has(k)) m.set(k, C.shV(C.ns * k) - C.S0); return m.get(k); }; })();
+    const Z0 = LAND_Z;
+    // ---- geometry collectors: plain triangles per color, and boxes at any orientation per color
+    const GEO = {}, gb = hex => GEO[hex] || (GEO[hex] = { p: [], ix: [] });
+    const vtx = (b, [n, i, z]) => { const w = C.W(n, i); b.p.push(w[0], w[1], z); return b.p.length / 3 - 1; };
+    const tri = (hex, A, B, D) => { const b = gb(hex); b.ix.push(vtx(b, A), vtx(b, B), vtx(b, D)); };
+    const quad = (hex, A, B, D, E) => { tri(hex, A, B, D); tri(hex, A, D, E); };
+    const IB = {}, M4 = new THREE.Matrix4(), xA = new THREE.Vector3(), yA = new THREE.Vector3(), zA = new THREE.Vector3(), UP = new THREE.Vector3(0, 0, 1);
+    const beam = (hex, A, B, w, h) => { const a = C.W(A[0], A[1]), b = C.W(B[0], B[1]); xA.set(b[0] - a[0], b[1] - a[1], B[2] - A[2]); const L = xA.length(); if (L < 1e-3) return; xA.normalize();
+      yA.crossVectors(UP, xA); if (yA.lengthSq() < 1e-6) yA.set(1, 0, 0); yA.normalize(); zA.crossVectors(xA, yA);
+      M4.makeBasis(xA.clone().multiplyScalar(L), yA.clone().multiplyScalar(w), zA.clone().multiplyScalar(h)); M4.setPosition((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (A[2] + B[2]) / 2);
+      (IB[hex] = IB[hex] || []).push(M4.clone()); };
+    const post = (hex, n, i, z0, z1, w) => beam(hex, [n, i, z0], [n, i, z1], w, w);
+    const flush = () => {
+      for (const hex in GEO) { const B = GEO[hex]; if (!B.ix.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setIndex(B.ix);
+        g.computeVertexNormals(); const m = new THREE.Mesh(g, cmat(+hex)); m.material.side = THREE.DoubleSide; scene.add(m); delete GEO[hex]; }
+      for (const hex in IB) { const L = IB[hex], im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cmat(+hex), L.length); let cx = 0, cy = 0, r = 0;
+        L.forEach((m, k) => { im.setMatrixAt(k, m); cx += m.elements[12] / L.length; cy += m.elements[13] / L.length; });
+        L.forEach(m => { r = Math.max(r, Math.hypot(m.elements[12] - cx, m.elements[13] - cy)); });
+        im.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, 20), r + 40); im.userData.tile = { c: im.geometry.boundingSphere.center.clone(), r: r + 40 }; scene.add(im); delete IB[hex]; } };
+    const clearNI = (n0, n1, i0, i1) => DCLEAR.push([C.W(n0, i0), C.W(n1, i0), C.W(n1, i1), C.W(n0, i1)]);
+    // colors (each its own, so the color schemes can gray them)
+    const HEXP = 0xcdc9c0, CPAV = 0xd4d1c9, PATH = 0xbfbab0, LAWN = 0x7f9a5c, TURF = 0x5f9442, SANDF = 0xd8b98a, WOOD = 0x8f7a62, WOODD = 0x7d6852,
+          CONCW = 0xb4b1aa, WHITE = 0xf1f0ec, ROOFW = 0xecebe6, PV = 0x2d3a50, GLASS = 0x4f5e68, MULL = 0xdedcd6, CHAIRB = 0x9b9c98, CHAIRW = 0x9a7652,
+          COURT = 0x7b8289, LINE = 0xf2f2f2, GRAV = 0xb3ab9b, STRL = 0xe6e3dc, STRD = 0x8a8e92, MEAD = 0x8b9a5f, POND = 0x3e5856, REED = 0x9a9560,
+          UMB_N = 0x2f3e5a, UMB_W = 0xefefea, UMB_R = 0xb8443a, TABLE = 0x50555a, FENCE = 0x3d4245, ROOFU = 0xeae9e3, LED = 0xf4f4f0;
+    // lit at night: lamp posts with pools of light on the ground, the canopy's underside, the pavilion's glass, the Viewpoint's handrail strip
+    NIGHT.emis.push([GLASS, 0xffd49a, 0.65], [ROOFU, 0xfff0d6, 0.45], [LED, 0xfff4e0, 1.1], [0xf2f1ee, 0xfff0dc, 0.3]);
+    const pool = (n, i, z, r) => NIGHT.pools.push([...C.W(n, i), z, r]);
+    const lampAt = (n, i, zg, h = 14, r = 36) => { post(FENCE, n, i, zg, zg + h, 0.5); post(0xe9e4d4, n, i, zg + h, zg + h + 1.2, 1.3); NIGHT.lamps.push([...C.W(n, i), zg + h + 0.6]); pool(n, i, zg + 0.35, r); };
+    NIGHT.poolZones.push((x, y) => { const [n, i] = toNI(x, y); return (n > 40 && n < 745 || n > -1310 && n < -690) && i > -220 && i < 340; });
+
+    // ---- the river edge: the shore module draws it (parapet on the pier's river face, bulkhead and railing on its cove side)
+    SHORE_OVR.push((x, y) => { const [n, i] = toNI(x, y);
+      if (n >= 95 && n <= 640 && i < -95) return 'parapet';
+      if (n >= 55 && n < 110 && i >= -150 && i < -12) return 'rail';
+      if (n >= -1330 && n <= -700) return 'riprap';                                                // the Viewpoint's shore
+      return null; });
+    waterfront(C, -700, -40, 'riprap', 22);                                                       // the cove south to the ferry
+
+    // ---- the plan, north of the ferry
+    const NCAN = [[226, -81], [242, 49], [265, 157], [312, 234], [378, 300], [403, 321]], SCAN = [[139, -28], [176, 107], [211, 210], [276, 298], [400, 323]];
+    const resamp = (P, K) => { const d = [0]; for (let k = 1; k < P.length; k++) d.push(d[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+      const cr = (a, b, c, e, f) => 0.5 * (2 * b + (-a + c) * f + (2 * a - 5 * b + 4 * c - e) * f * f + (-a + 3 * b - 3 * c + e) * f * f * f), out = [];
+      for (let k = 0; k <= K; k++) { const s = d[d.length - 1] * k / K; let j = 0; while (j < P.length - 2 && d[j + 1] < s) j++; const f = (s - d[j]) / (d[j + 1] - d[j] || 1);
+        const p0 = P[Math.max(0, j - 1)], p1 = P[j], p2 = P[j + 1], p3 = P[Math.min(P.length - 1, j + 2)]; out.push([cr(p0[0], p1[0], p2[0], p3[0], f), cr(p0[1], p1[1], p2[1], p3[1], f)]); }
+      return out; };
+    const KC = 72, CN = resamp(NCAN, KC), CS = resamp(SCAN, KC), CPOLY = [...CN, ...CS.slice().reverse()];
+    const inPoly = (n, i, P) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const [xa, ya] = P[a], [xb, yb] = P[b]; if ((ya > i) !== (yb > i) && n < (xb - xa) * (i - ya) / (yb - ya) + xa) c = !c; } return c; };
+    const dSeg = (n, i, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, f = cl(((n - a[0]) * dx + (i - a[1]) * dy) / L2); return Math.hypot(n - a[0] - f * dx, i - a[1] - f * dy); };
+    const dPoly = (n, i, P) => { if (inPoly(n, i, P)) return 0; let d = 1e9; for (let a = 0, b = P.length - 1; a < P.length; b = a++) d = Math.min(d, dSeg(n, i, P[b], P[a])); return d; };
+    const sEdgeN = i => { let best = -1e9; for (let k = 0; k + 1 < CS.length; k++) { const [na, ia] = CS[k], [nb, ib] = CS[k + 1]; if ((i - ia) * (i - ib) <= 0 && ia !== ib) best = Math.max(best, na + (nb - na) * (i - ia) / (ib - ia)); } return best; };
+    // the oval: 29,825 sf, its long axis toward the Empire State Building (inland here)
+    const OC = [503, 98], OA = [0.296, 0.955], OBv = [-0.955, 0.296], RA = 138, RB = 92;
+    const rOut = (n, i) => { const dx = n - OC[0], dy = i - OC[1], d = Math.hypot(dx, dy) || 1e-6, ca = (dx * OA[0] + dy * OA[1]) / d, cb = (dx * OBv[0] + dy * OBv[1]) / d; return d - 1 / Math.sqrt((ca / RA) ** 2 + (cb / RB) ** 2); };
+    const inBox = (n, i, b) => n >= b[0] && n <= b[1] && i >= b[2] && i <= b[3];
+    const DECK = [127, 287, -106, -39], DOG = [652, 740, -12, 62], STEPS = [652, 740, -64, -12], CRT = [655, 713, 100, 208], PLAZA = [440, 575, 236, 333], BEER = [395, 470, -118, -72];
+    const canD = (n, i) => dPoly(n, i, CPOLY);
+    // ground height above the land: the big lawn stands about 2.5 ft up around the sunken oval and eases down toward the esplanade,
+    // the canopy, the field, Center Blvd and the dog run
+    const hPark = (n, i) => { const d = rOut(n, i), pl = d < 60 ? 2.8 : d < 110 ? 2.8 - 2.4 * (d - 60) / 50 : 0.4;
+      const de = i - edgeI(n), l1 = 0.3 + 2.5 * cl((de - 62) / 25), l2 = 0.4 + 2.4 * cl((canD(n, i) - 8) / 30), l3 = 0.4 + 2.4 * cl((300 - i) / 50), l4 = 0.4 + 2.4 * cl((650 - n) / 30);
+      return Math.min(pl, l1, l2, l3, l4); };
+    const classPark = (n, i) => {
+      if (inBox(n, i, DECK)) return null;
+      if (rOut(n, i) < 14) return null;
+      const de = i - edgeI(n);
+      if (n >= 88 && de < 56) return HEXP;                                                           // the esplanade
+      if (n > 50 && n < 110 && i < 22) return HEXP;                                                  // the pier's cove corner
+      if (canD(n, i) < 7) return CPAV;                                                               // the floor under the canopy
+      if (inBox(n, i, BEER)) return CPAV;
+      if (i >= 22 && i < 38 && n < sEdgeN(i) + 4) return PATH;                                       // the path up from the ferry
+      if (i >= 38 && i <= 305 && n < sEdgeN(i) - 12 && n > -150) return SANDF;                       // the sand field
+      if (inBox(n, i, CRT)) return COURT;
+      if (inBox(n, i, DOG)) return GRAV;
+      if (inBox(n, i, STEPS)) return PATH;
+      if (inBox(n, i, PLAZA)) return CPAV;
+      return LAWN; };
+    // the ground, in 5 ft cells over the park (cells over the water skipped; the edge strip is the shore module's)
+    const ground = (n0, n1, i0, i1, cls, hf, st = 5) => { for (let n = n0; n < n1; n += st) for (let i = i0; i < i1; i += st) { const cn = n + st / 2, ci = i + st / 2;
+        if (sdfAt(...C.W(cn, ci)) > -1.5) continue;
+        // each cell as four triangles about its center, each taking the class at its own centroid (diagonal edges, not stair steps)
+        const cs = [[n, i], [n + st, i], [n + st, i + st], [n, i + st]];
+        for (let k = 0; k < 4; k++) { const a = cs[k], b = cs[(k + 1) % 4], g = [(a[0] + b[0] + cn) / 3, (a[1] + b[1] + ci) / 3], hex = cls(...g); if (hex == null) continue;
+          const z = (x, y) => Z0 + hf(x, y) + (hex === LAWN || hex === MEAD ? 0 : 0.05); tri(hex, [...a, z(...a)], [...b, z(...b)], [cn, ci, z(cn, ci)]); } } };
+    ground(40, 745, -190, 333, classPark, hPark);
+    clearNI(40, 745, -200, 333);
+    // the oval: synthetic turf sunk 2.5 ft, the wall with two steps, the ring path at the top, its outer edge where the lawn eases off
+    { const N = 128, E = (th, r) => { const ca = Math.cos(th), sa = Math.sin(th); let gn = OA[0] * ca / RA + OBv[0] * sa / RB, gi = OA[1] * ca / RA + OBv[1] * sa / RB; const gl = Math.hypot(gn, gi); gn /= gl; gi /= gl;
+        return [OC[0] + OA[0] * RA * ca + OBv[0] * RB * sa + gn * r, OC[1] + OA[1] * RA * ca + OBv[1] * RB * sa + gi * r]; };
+      const prof = [[0, 0.3, CONCW], [0, 1.13, CONCW], [2, 1.13, CONCW], [2, 1.97, CONCW], [4, 1.97, CONCW], [4, 2.85, CONCW], [16, 2.85, PATH], [16, 0.3, CONCW]];
+      for (let k = 0; k < N; k++) { const a = k / N * 6.2832, b = (k + 1) / N * 6.2832;
+        tri(TURF, [...OC, Z0 + 0.3], [...E(a, 0), Z0 + 0.3], [...E(b, 0), Z0 + 0.3]);
+        for (let j = 0; j + 1 < prof.length; j++) { const [r0, z0] = prof[j], [r1, z1, hex] = prof[j + 1];
+          quad(j === 5 ? PATH : hex, [...E(a, r0), Z0 + z0], [...E(b, r0), Z0 + z0], [...E(b, r1), Z0 + z1], [...E(a, r1), Z0 + z1]); } }
+      for (let k = 0; k < 12; k++) { const p = E(k / 12 * 6.2832, 10); lampAt(...p, Z0 + 2.85, 13, 40); } }
+    // the canopy: a folded plate, pleats running across it about every 12 ft, high at the west end (about 34 ft) and lower to the east tip
+    const zRoof = (k, t) => 18 + 16 * Math.pow(1 - t, 1.5) + (k % 2 ? -2 : 2);
+    { const T = 1.2;
+      for (let k = 0; k < KC; k++) { const t0 = k / KC, t1 = (k + 1) / KC, a = zRoof(k, t0), b = zRoof(k + 1, t1);
+        quad(ROOFW, [...CN[k], Z0 + a + 1], [...CN[k + 1], Z0 + b + 1], [...CS[k + 1], Z0 + b], [...CS[k], Z0 + a]);                       // top (a little higher on the north edge)
+        quad(ROOFU, [...CN[k], Z0 + a + 1 - T], [...CN[k + 1], Z0 + b + 1 - T], [...CS[k + 1], Z0 + b - T], [...CS[k], Z0 + a - T]);       // underside (lit at night)
+        quad(WHITE, [...CN[k], Z0 + a + 1], [...CN[k + 1], Z0 + b + 1], [...CN[k + 1], Z0 + b + 1 - T], [...CN[k], Z0 + a + 1 - T]);
+        quad(WHITE, [...CS[k], Z0 + a], [...CS[k + 1], Z0 + b], [...CS[k + 1], Z0 + b - T], [...CS[k], Z0 + a - T]); }
+      { const a = zRoof(0, 0); quad(WHITE, [...CN[0], Z0 + a + 1], [...CS[0], Z0 + a], [...CS[0], Z0 + a - T], [...CN[0], Z0 + a + 1 - T]); }
+      const at = (k, w) => [lerp(CN[k][0], CS[k][0], w), lerp(CN[k][1], CS[k][1], w)], zAt = (k, w, under) => Z0 + zRoof(k, k / KC) + (1 - w) - (under ? T : 0);
+      // 64 PV panels on the west part, on the facets
+      for (let k = 2; k <= 32; k += 2) for (const w of [0.2, 0.4, 0.6, 0.8]) { const A = at(k, w), B = at(k + 1, w); beam(PV, [...A, zAt(k, w) + 0.35], [...B, zAt(k + 1, w) + 0.35], 14, 0.25); }
+      // the columns: V pairs, two lines of them, leaning along the canopy
+      for (let k = 3; k < KC - 4; k += 6) for (const w of [0.27, 0.73]) { const B = at(k, w), z0 = Z0 + 0.4;
+        for (const kk of [k - 2, k + 2]) { const Tp = at(kk, w + (w < 0.5 ? -0.05 : 0.05)); beam(WHITE, [...B, z0], [...Tp, zAt(kk, w, true)], 1.1, 1.1); }
+        beam(WHITE, [...B, z0 - 0.2], [...B, z0 + 0.4], 2.4, 2.4); }
+      // lights under it
+      for (let k = 4; k < KC - 6; k += 8) { const p = at(k, 0.5); NIGHT.lamps.push([...C.W(...p), zAt(k, 0.5, true) - 0.5]); pool(...p, Z0 + 0.75, 48); }
+      // the pavilion building (restrooms, cafe, Parks offices) under the east part: glass walls, white mullions, a flat roof
+      { const k0 = Math.round(0.3 * KC), k1 = Math.round(0.93 * KC), P = [];
+        for (let k = k0; k <= k1; k++) P.push(at(k, 0.13)); for (let k = k1; k >= k0; k--) P.push(at(k, 0.87));
+        const sh = new THREE.Shape(P.map(p => { const w = C.W(...p); return new THREE.Vector2(w[0], w[1]); }));
+        const bm = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 14, bevelEnabled: false }), cmat(GLASS)); bm.position.z = Z0 + 0.4; scene.add(bm);
+        const rm = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.8, bevelEnabled: false }), cmat(MULL)); rm.position.z = Z0 + 14.4; scene.add(rm);
+        for (let k = 0; k + 1 < P.length; k++) { const [a, b] = [P[k], P[k + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.round(L / 7));
+          for (let j = 0; j < m; j++) { const f = j / m; post(MULL, lerp(a[0], b[0], f), lerp(a[1], b[1], f), Z0 + 0.4, Z0 + 14.4, 0.45); } }
+        for (let k = k0 + 3; k < k1; k += 7) for (const w of [0.08, 0.92]) { const p = at(k, w); NIGHT.lamps.push([...C.W(...p), Z0 + 9]); pool(...p, Z0 + 0.75, 26); } }
+      // cafe tables under the west end
+      for (let k = 2; k < 18; k += 3) for (const w of [0.3, 0.5, 0.7]) { const p = at(k, w + HR(-0.05, 0.05)); post(TABLE, ...p, Z0 + 0.4, Z0 + 2.4, 0.3); beam(TABLE, [p[0] - 1.2, p[1], Z0 + 2.4], [p[0] + 1.2, p[1], Z0 + 2.4], 2.4, 0.15);
+        for (const s of [-1, 1]) post(UMB_R, p[0] + s * 2.2, p[1] + HR(-0.6, 0.6), Z0 + 0.4, Z0 + 1.6, 1.3); } }
+    // the stepped wood deck: three tiers, about 3 ft up, its steps facing the river and the canopy
+    for (const [k, z] of [[0, 1.1], [1, 2.2], [2, 3.3]]) C.rect(DECK[0] + k * 4, DECK[1], DECK[2] + k * 4.5, DECK[3], Z0, Z0 + z, k % 2 ? WOODD : WOOD, true, true);
+    for (let k = 0; k < 9; k++) { const n = HR(232, 282), i = HR(-88, -48), z = Z0 + 3.3, c = k % 2 ? UMB_R : UMB_W;   // tables and umbrellas on its north end
+      post(TABLE, n, i, z, z + 2.4, 0.3); beam(TABLE, [n - 1.2, i, z + 2.4], [n + 1.2, i, z + 2.4], 2.4, 0.15); post(FENCE, n, i, z, z + 8, 0.2);
+      beam(c, [n - 3.2, i, z + 8], [n + 3.2, i, z + 8], 6.4, 0.5); beam(c, [n - 2, i, z + 8.4], [n + 2, i, z + 8.4], 4, 0.4); }
+    // the beer garden: tables under navy and white umbrellas, its white tent
+    for (let n = BEER[0] + 6; n < BEER[1] - 18; n += 11) for (let i = BEER[2] + 7; i < BEER[3] - 4; i += 10) { const z = Z0 + 0.35, c = (Math.round(n + i) % 3) ? UMB_N : UMB_W;
+      post(TABLE, n, i, z, z + 2.4, 0.3); beam(TABLE, [n - 2, i, z + 2.4], [n + 2, i, z + 2.4], 3, 0.15); post(FENCE, n, i, z, z + 8.5, 0.2);
+      beam(c, [n - 3.5, i, z + 8.5], [n + 3.5, i, z + 8.5], 7, 0.5); beam(c, [n - 2.2, i, z + 8.9], [n + 2.2, i, z + 8.9], 4.4, 0.4); }
+    C.rect(BEER[1] - 16, BEER[1], BEER[2] + 4, BEER[2] + 40, Z0, Z0 + 10, WHITE, true, true); C.rect(BEER[1] - 17, BEER[1] + 1, BEER[2] + 3, BEER[2] + 41, Z0 + 10, Z0 + 11.5, UMB_W, true, true);
+    // the wood lounge chairs along the river face, in pairs, facing the water
+    for (let n = 104; n < 470; n += 19) { if (n > 395 && n < 475) continue; for (const dn of [-1.7, 1.7]) { const nn = n + dn, iE = edgeI(nn);
+      C.rect(nn - 1.1, nn + 1.1, iE + 7, iE + 13, Z0 + 0.3, Z0 + 1.4, CHAIRB, false, true);
+      beam(CHAIRW, [nn, iE + 6.6, Z0 + 1.75], [nn, iE + 13.2, Z0 + 3.9], 2.2, 0.35); } }
+    // the dog run's striped seating steps, the dog run, the basketball court, the Borden Ave plaza
+    for (let k = 0; k < 5; k++) { const i0 = STEPS[2] + 10 * 0 + k * 9.5, z = 0.4 + (4 - k) * 0;   // stepping up inland, striped light and dark
+      for (let n = STEPS[0]; n < STEPS[1]; n += 8) C.rect(n, n + 8, i0, i0 + 9.5, Z0, Z0 + 0.4 + (k + 1) * 1.1, ((n - STEPS[0]) / 8 + k) % 2 ? STRD : STRL, false, true); }
+    for (let n = DOG[0]; n <= DOG[1]; n += 8) for (const i of [DOG[2], DOG[3]]) post(FENCE, n, i, Z0, Z0 + 5, 0.25);
+    for (let i = DOG[2]; i <= DOG[3]; i += 8) for (const n of [DOG[0], DOG[1]]) post(FENCE, n, i, Z0, Z0 + 5, 0.25);
+    for (const [a, b] of [[[DOG[0], DOG[2]], [DOG[1], DOG[2]]], [[DOG[0], DOG[3]], [DOG[1], DOG[3]]], [[DOG[0], DOG[2]], [DOG[0], DOG[3]]], [[DOG[1], DOG[2]], [DOG[1], DOG[3]]]]) beam(FENCE, [...a, Z0 + 4.8], [...b, Z0 + 4.8], 0.2, 0.2);
+    { const [n0, n1, i0, i1] = CRT, z = Z0 + 0.5, nc = (n0 + n1) / 2, ic = (i0 + i1) / 2;
+      for (const [a, b] of [[[n0 + 2, i0 + 2], [n1 - 2, i0 + 2]], [[n0 + 2, i1 - 2], [n1 - 2, i1 - 2]], [[n0 + 2, i0 + 2], [n0 + 2, i1 - 2]], [[n1 - 2, i0 + 2], [n1 - 2, i1 - 2]], [[n0 + 2, ic], [n1 - 2, ic]]]) beam(LINE, [...a, z], [...b, z], 0.25, 0.08);
+      for (let k = 0; k < 24; k++) { const a = k / 24 * 6.283, b = (k + 1) / 24 * 6.283; beam(LINE, [nc + 7 * Math.cos(a), ic + 7 * Math.sin(a), z], [nc + 7 * Math.cos(b), ic + 7 * Math.sin(b), z], 0.25, 0.08); }
+      for (const [ii, s] of [[i0 + 4, 1], [i1 - 4, -1]]) { post(FENCE, nc, ii, Z0, Z0 + 11, 0.5); beam(WHITE, [nc - 3, ii + s * 1.2, Z0 + 11.5], [nc + 3, ii + s * 1.2, Z0 + 11.5], 0.25, 3.5); }
+      for (let n = n0; n <= n1; n += 10) for (const i of [i0, i1]) post(FENCE, n, i, Z0, Z0 + 10, 0.25);
+      for (let i = i0; i <= i1; i += 10) for (const n of [n0, n1]) post(FENCE, n, i, Z0, Z0 + 10, 0.25); }
+    for (let k = 0; k < 4; k++) C.rect(PLAZA[0] + 22 + k * 24, PLAZA[0] + 38 + k * 24, 262, 266, Z0 + 0.4, Z0 + 1.9, CONCW, false, true);   // long benches
+    // the grove and the trees: along the canopy's north side, between the deck and the oval, by the field and the ferry path,
+    // along Center Blvd, around the raised lawn
+    const tr = (n, i, h0 = 22, h1 = 36) => { if (sdfAt(...C.W(n, i)) > -8 || canD(n, i) < 12 || inBox(n, i, DECK)) return; tree(C.W(n, i), Z0 + hPark(n, i) + 0.1, HR(h0, h1), HR(7, 11)); };
+    for (let k = 4; k < KC - 6; k += 4) { const [n, i] = CN[k], dn = n - CS[k][0], di = i - CS[k][1], L = Math.hypot(dn, di) || 1, o = HR(18, 30); tr(n + dn / L * o, i + di / L * o); }   // just off its north edge
+    for (let k = 0; k < 16; k++) tr(HR(292, 360), HR(-92, 15));
+    for (let k = 0; k < 10; k++) tr(HR(240, 300), HR(-30, 20));
+    for (let n = -140; n < 110; n += 22) tr(n + HR(-4, 4), HR(2, 16), 20, 30);
+    for (let n = 60; n < 700; n += 26) tr(n + HR(-5, 5), HR(310, 324), 24, 34);
+    for (let k = 0; k < 30; k++) { const a = HR(0, 6.283), r = HR(48, 80); const n = OC[0] + Math.cos(a) * (RA * 0.3 + r) * 1.2, i = OC[1] + Math.sin(a) * (RB + r);
+      if (rOut(n, i) > 22 && canD(n, i) > 15 && !inBox(n, i, PLAZA) && i - edgeI(n) > 60 && n < 640) tr(n, i); }
+    for (let k = 0; k < 12; k++) tr(HR(600, 650), HR(-60, 100));
+    for (let n = 120; n < 640; n += 80) { const i = edgeI(n) + 52; if (!inBox(n, i, DECK) && !inBox(n, i, BEER)) lampAt(n, i, Z0 + hPark(n, i)); }
+    for (let n = -130; n < 130; n += 55) lampAt(n, 30, Z0 + 0.4);                                               // the path up from the ferry
+    for (const [n, i] of [[-120, 170], [-60, 300], [20, 300], [80, 220], [40, 110]]) if (n < sEdgeN(i) - 14) lampAt(n, i, Z0 + 0.4, 14, 42);   // around the field
+    for (const n of [CRT[0] - 3, CRT[1] + 3]) for (const i of [CRT[2] + 14, CRT[3] - 14]) lampAt(n, i, Z0 + 0.4, 22, 52);   // floodlights on the court
+    for (const [n, i] of [[DOG[0] + 20, 25], [DOG[1] - 20, 25], [STEPS[0] + 40, STEPS[2] + 6]]) lampAt(n, i, Z0 + 0.4);
+    for (const [n, i] of [[PLAZA[0] + 20, 290], [PLAZA[0] + 70, 250], [PLAZA[1] - 15, 300]]) lampAt(n, i, Z0 + hPark(n, i));
+    for (const [n, i] of [[160, -60], [205, -80], [255, -55]]) pool(n, i, Z0 + 3.7, 30);                         // string lights over the deck
+    for (const [n, i] of [[408, -95], [430, -95], [452, -95]]) { pool(n, i, Z0 + 0.75, 26); NIGHT.lamps.push([...C.W(n, i), Z0 + 11]); }   // and the beer garden
+    for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283, n = OC[0] + Math.cos(a) * 30, i = OC[1] + Math.sin(a) * 50; pool(n, i, Z0 + 0.7, 55); }   // the oval, washed from its lamps
+
+    // ---- the Hunter's Point Viewpoint, near 57th Ave
+    { const KO = 48, cen = t => [-1050 + 14 * Math.sin(Math.PI * t), 60 - 275 * t], wid = t => 22 + 20 * t, zTop = t => 1 + 25 * Math.min(1, t / 0.78), TC = 0.62;
+      const ST = []; for (let k = 0; k <= KO; k++) { const t = k / KO, c = cen(t), c2 = cen(Math.min(1, t + 0.01)), c1 = cen(Math.max(0, t - 0.01)), dn = c2[0] - c1[0], di = c2[1] - c1[1], L = Math.hypot(dn, di);
+        const nn = -di / L, ni = dn / L, w = wid(t) / 2; ST.push({ t, c, L: [c[0] + nn * w, c[1] + ni * w], R: [c[0] - nn * w, c[1] - ni * w], nn, ni, z: Z0 + zTop(t) }); }
+      const WD = 0x9c8a72, CON = 0xe4e2dc, SOF = 0xf2f1ee, SEAM = 0xc6c3bb, FOOT = [];
+      for (let k = 0; k < KO; k++) { const a = ST[k], b = ST[k + 1];
+        quad(WD, [...a.L, a.z], [...b.L, b.z], [...b.R, b.z], [...a.R, a.z]);                                                         // the deck
+        for (const s of ['L', 'R']) { const sg = s === 'L' ? 1 : -1;
+          quad(SOF, [...a[s], a.z + 0.4], [...b[s], b.z + 0.4], [...b[s], b.z - 1.5], [...a[s], a.z - 1.5]);                         // its white edge
+          if (a.t < TC) { const ia = [a[s][0] - sg * a.nn * 5, a[s][1] - sg * a.ni * 5], ib = [b[s][0] - sg * b.nn * 5, b[s][1] - sg * b.ni * 5];   // the slanted wall under it
+            quad(CON, [...a[s], a.z - 1.5], [...b[s], b.z - 1.5], [...ib, Z0], [...ia, Z0]); if (s === 'L') FOOT.push(ia); } } }
+      for (let k = Math.round(TC * KO); k >= 0; k--) { const a = ST[k]; FOOT.push([a.R[0] + a.nn * 5, a.R[1] + a.ni * 5]); }
+      { const k = Math.round(TC * KO), a = ST[k];                                                                                  // where the cantilever starts: the wall's end
+        const iL = [a.L[0] - a.nn * 5, a.L[1] - a.ni * 5], iR = [a.R[0] + a.nn * 5, a.R[1] + a.ni * 5];
+        quad(CON, [...a.L, a.z - 1.5], [...a.R, a.z - 1.5], [...iR, Z0], [...iL, Z0]); }
+      // the faceted soffit under the cantilever: a shallow V, deepest at the wall
+      for (let k = Math.round(TC * KO); k < KO; k++) { const a = ST[k], b = ST[k + 1], th = t => 2 + 7 * (1 - (t - TC) / (1 - TC));
+        const ca = [...a.c, a.z - th(a.t)], cb = [...b.c, b.z - th(b.t)];
+        for (const s of ['L', 'R']) { const ea = [...a[s], a.z - 1.5], eb = [...b[s], b.z - 1.5]; if (k % 2) { tri(SOF, ea, eb, ca); tri(SOF, eb, cb, ca); } else { tri(SOF, ea, eb, cb); tri(SOF, ea, cb, ca); } } }
+      { const a = ST[KO]; tri(SOF, [...a.L, a.z + 0.4], [...a.R, a.z + 0.4], [...a.c, a.z - 2]); quad(SOF, [...a.L, a.z + 0.4], [...a.L, a.z - 1.5], [...a.c, a.z - 2], [...a.c, a.z - 2]);
+        quad(SOF, [...a.R, a.z + 0.4], [...a.R, a.z - 1.5], [...a.c, a.z - 2], [...a.c, a.z - 2]); }
+      // the triangular support under the cantilever, on the centerline
+      { const k0 = Math.round(TC * KO), k1 = Math.round(0.82 * KO), a = ST[k0], b = ST[k1], th0 = 9, th1 = 2 + 7 * (1 - (0.82 - TC) / (1 - TC));
+        for (const off of [-1.8, 1.8]) { const A = [a.c[0] + a.nn * off, a.c[1] + a.ni * off], B = [b.c[0] + b.nn * off, b.c[1] + b.ni * off];
+          tri(CON, [...A, Z0], [...A, a.z - th0], [...B, b.z - th1]); }
+        const A1 = [a.c[0] + a.nn * -1.8, a.c[1] + a.ni * -1.8], A2 = [a.c[0] + a.nn * 1.8, a.c[1] + a.ni * 1.8], B1 = [b.c[0] + b.nn * -1.8, b.c[1] + b.ni * -1.8], B2 = [b.c[0] + b.nn * 1.8, b.c[1] + b.ni * 1.8];
+        quad(CON, [...A1, Z0], [...A2, Z0], [...B2, b.z - th1], [...B1, b.z - th1]); }
+      // the seams in the wall, slanting
+      for (let k = 2; k + 4 < Math.round(TC * KO); k += 4) for (const s of ['L', 'R']) { const sg = s === 'L' ? 1 : -1, a = ST[k], b = ST[k + 3];
+        beam(SEAM, [a[s][0] - sg * a.nn * 4.6 + sg * a.nn * 0.3, a[s][1] - sg * a.ni * 4.6 + sg * a.ni * 0.3, Z0 + 0.5], [b[s][0] + sg * b.nn * 0.3, b[s][1] + sg * b.ni * 0.3, b.z - 1.6], 0.9, 0.3); }
+      // the railings, white, with a light strip under the handrail
+      for (const s of ['L', 'R']) { for (let k = 0; k < KO; k++) { const a = ST[k], b = ST[k + 1]; beam(LED, [...a[s], a.z + 3.6], [...b[s], b.z + 3.6], 0.35, 0.3); beam(WHITE, [...a[s], a.z + 1.2], [...b[s], b.z + 1.2], 0.12, 0.12);
+          post(WHITE, ...a[s], a.z, a.z + 3.6, 0.22); if (k % 6 === 3) { NIGHT.lamps.push([...C.W(...a[s]), a.z + 3.2]); pool(a.c[0] * 0.4 + a[s][0] * 0.6, a.c[1] * 0.4 + a[s][1] * 0.6, a.z + 0.35, 16); } } }
+      { const a = ST[KO]; beam(WHITE, [...a.L, a.z + 3.6], [...a.R, a.z + 3.6], 0.35, 0.3); for (let f = 0; f <= 1; f += 0.2) post(WHITE, lerp(a.L[0], a.R[0], f), lerp(a.L[1], a.R[1], f), a.z, a.z + 3.6, 0.22); }
+      // the tip reaches past the riprap: a ferry keeps off it
+      { const a = ST[KO - 3], b = ST[KO]; SHORE_OBS.push([...C.W(...a.L), ...C.W(...b.L), 1.5], [...C.W(...b.L), ...C.W(...b.R), 1.5], [...C.W(...b.R), ...C.W(...a.R), 1.5]); }
+      // the ground around it: meadow and wetland plantings, the pond with its reeds and footbridge, the zigzag path along the riprap,
+      // the plaza at the ramp's foot and the walk to Center Blvd
+      const PO = [-985, -62], PA = 34, PB = 66, inPond = (n, i) => ((n - PO[0]) / PA) ** 2 + ((i - PO[1]) / PB) ** 2 < 1;
+      const zig = n => { const f = ((n + 1300) / 34) % 2; return 24 + 8 * (f < 1 ? f : 2 - f); };
+      const hO = (n, i) => inPond(n, i) ? 0.1 : 0.4 + 0.9 * Math.max(0, Math.sin((n + 1300) / 47) * Math.sin((i + 240) / 39));
+      const classO = (n, i) => { if (inPoly(n, i, FOOT)) return null;
+        if (inPond(n, i)) return POND;
+        if (Math.abs(n - cen(0)[0]) < 34 && i > 40 && i < 100) return CPAV;
+        if (Math.abs(n - (-1060)) < 7 && i >= 100) return PATH;
+        return MEAD; };
+      { const P = []; for (let n = -1295; n <= -705; n += 4) { const i = edgeI(n) + zig(n); if (sdfAt(...C.W(n, i)) < -4 && !inPoly(n, i, FOOT)) P.push([n, i]); else P.push(null); }   // the zigzag path
+        for (let k = 0; k + 1 < P.length; k++) { const a = P[k], b = P[k + 1]; if (!a || !b) continue; const dn = b[0] - a[0], di = b[1] - a[1], L = Math.hypot(dn, di), on = -di / L * 4, oi = dn / L * 4, za = Z0 + hO(...a) + 0.12, zb = Z0 + hO(...b) + 0.12;
+          quad(PATH, [a[0] + on, a[1] + oi, za], [b[0] + on, b[1] + oi, zb], [b[0] - on, b[1] - oi, zb], [a[0] - on, a[1] - oi, za]); } }
+      ground(-1300, -700, -245, 333, classO, (n, i) => classO(n, i) === MEAD || classO(n, i) === POND ? hO(n, i) : 0.4);
+      clearNI(-1300, -700, -260, 333);
+      for (let k = 0; k < 140; k++) { const a = HR(0, 6.283), r = HR(0.85, 1.15), n = PO[0] + Math.cos(a) * PA * r, i = PO[1] + Math.sin(a) * PB * r;
+        post(k % 3 ? REED : MEAD, n, i, Z0, Z0 + HR(2.5, 5), HR(0.4, 0.9)); }
+      { const i = PO[1] + 8, nA = PO[0] - PA - 8, nB = PO[0] + PA + 8, z = Z0 + 2.2;                                             // the footbridge
+        beam(WD, [nA, i, z], [nB, i, z], 7, 0.6); for (const s of [-3.4, 3.4]) { beam(FENCE, [nA, i + s, z + 3.4], [nB, i + s, z + 3.4], 0.2, 0.2);
+          for (let n = nA; n <= nB; n += 6) post(FENCE, n, i + s, z, z + 3.4, 0.18); }
+        for (let n = nA + 8; n < nB; n += 16) for (const s of [-3, 3]) post(CONCW, n, i + s, Z0 - 2, z - 0.3, 0.8); }
+      for (let k = 0; k < 40; k++) { const n = HR(-1270, -1085), i = HR(-120, 300); if (!inPoly(n, i, FOOT) && Math.abs(i - edgeI(n) - zig(n)) > 8) tree(C.W(n, i), Z0 + 0.4, HR(22, 36), HR(7, 11)); }
+      for (let k = 0; k < 18; k++) { const n = HR(-940, -720), i = HR(40, 300); tree(C.W(n, i), Z0 + 0.4, HR(22, 34), HR(7, 10)); }
+      for (let n = -1280; n < -720; n += 70) { const i = edgeI(n) + zig(n) + 6; lampAt(n, i, Z0 + hO(n, i), 13, 32); }
+      for (const [n, i] of [[cen(0)[0] - 30, 70], [cen(0)[0] + 30, 70], [-1060, 220]]) lampAt(n, i, Z0 + 0.4, 14, 38); }
+    flush();
+
+    // ---- the rest of the park south of the ferry; Center Blvd and the towers behind it, the street on to 57th Ave
     for (let k = 0; k < 40; k++) { const a = k / 40 * 6.283, n = -330 + Math.cos(a) * 95, i = 60 + Math.sin(a) * 75; if (C.land(n, i)) C.rect(n - 12, n + 12, i - 12, i + 12, LAND_Z, LAND_Z + 7 * (0.6 + 0.4 * Math.sin(a * 3)), GRASS); }
-    lawn(C, -400, -260, 20, 120, GRASS, 6); grove(C, -650, -150, 20, 200, 0.45); grove(C, 450, 650, 40, 220, 0.4);
-    street(C, 250, -800, 700);
-    for (const n of [-520, -260, 20, 300, 560]) cross(C, n, 306, 760);
-    for (const [n, i, w, d, h, c] of [[-400, 360, 100, 110, 420, GLASSD], [-130, 360, 100, 100, 380, BRICK], [160, 360, 110, 110, 460, GLASSL], [430, 360, 120, 100, 400, GLASSD],
-                                       [-400, 540, 120, 110, 220, BEIGE], [160, 540, 130, 110, 280, BRICK], [430, 540, 110, 110, 520, GLASSL]]) tower(C, n, i, w, d, h, c, [35, CONC]);
+    lawn(C, -400, -260, 20, 120, GRASS, 6); grove(C, -650, -150, 20, 200, 0.45);
+    street(C, 345, -1150, 700);
+    for (const n of [-1060, -520, -260, 20, 300, 560]) cross(C, n, 401, 760);
+    for (const [n, i, w, d, h, c] of [[-400, 455, 100, 110, 420, GLASSD], [-130, 455, 100, 100, 380, BRICK], [160, 455, 110, 110, 460, GLASSL], [430, 455, 120, 100, 400, GLASSD],
+                                       [-400, 635, 120, 110, 220, BEIGE], [160, 635, 130, 110, 280, BRICK], [430, 635, 110, 110, 520, GLASSL]]) tower(C, n, i, w, d, h, c, [35, CONC]);
+    seed = 208695898;                                                                              // restore the shared random seed
   }
   // East 34th St: esplanade north to New Wave Pier, the parking lot to the south, the open lot and the UN Secretariat to the north
   { const C = ctx(Lg('East 34th St'));
@@ -3105,7 +3452,7 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
   const unp = fmat({ cols: 18, rows: 40, base: '#4e6a6a', glass: '#6a8c8c', lit: 0.4, litCols: ['#fff0d0', '#d0f0e0'], mx: 0.05, my: 0.15 }, { metalness: 0.3, roughness: 0.35 });
   box(44.3, 740, 120, 90, Z, Z + 505, six(unp, unp, plain(0x3a4646)));
   const brick = () => fmat({ cols: 14, rows: 22, base: '#9a5a44', glass: '#3a3030', lit: 0.4, mx: 0.3, my: 0.25 });
-  // Tudor City, from the 1920s plan: Tudor City Place runs north-south on a terrace above First Avenue. Along its east side, facing
+  // Tudor City: Tudor City Place runs north-south on a terrace above First Avenue. Along its east side, facing
   // the river, three similar towers in a row: Windsor Tower (40th to 41st, the thickest, reaching farther east), Tudor Tower (41st to
   // 42nd) and Prospect Tower (42nd to 43rd, behind the UN, with the TUDOR CITY sign). West of the place: Woodstock Tower (the tallest),
   // Hotel Tudor and Essex House, the Hermitage, the Cloister and the Manor on 43rd, the Hatfield, Hardwicke and Haddon on 41st;
@@ -3218,7 +3565,7 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
       ztop = z0 + a + w / 2; }
     prismAt(n, d, 7, 0.5, ztop - 6, Z + 1046, steel, 8); AVI.push([...C, Z + 1046]);
   }
-  // ---- One Vanderbilt (42nd and Vanderbilt): a tapering faceted glass tower that rises behind the Chrysler
+  // ---- One Vanderbilt (42nd and Vanderbilt): a tapering faceted glass tower
   { const n = 42.4, d = AV.madison - 120, g = fmat({ cols: 24, rows: 60, base: '#9aaab8', glass: '#b8c8d6', lit: 0.4, litCols: ['#fff6e0', '#e8f4ff'], mx: 0.04, my: 0.12 }, { metalness: 0.35, roughness: 0.3 });
     const tiers = [[0, 360, 150, 140], [360, 760, 140, 116], [760, 1080, 116, 92], [1080, 1300, 92, 64]];
     for (const [z0, z1, r0, r1] of tiers) prismAt(n, d, r0, r1, Z + z0, Z + z1, g, 4, Math.PI / 4 + 0.08);
@@ -3310,7 +3657,7 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
     const prev = window.lmkRecolor; window.lmkRecolor = S => { prev(S); B.forEach((b, i) => im.setColorAt(i, S.realCoast ? col.setHex(b[5]) : grayOf(b[5], S))); im.instanceColor.needsUpdate = true; };
     window.MIDFILL = B;
   }
-  // keep the placeholder city out of the detailed area and the landmark footprints
+  // keep the shoreline city out of the detailed area and the landmark footprints
   { const q = (n0, n1, d0, d1) => DCLEAR.push([ptD(n0, d0), ptD(n1, d0), ptD(n1, d1), ptD(n0, d1)]);
     q(36.6, 48.8, -200, 1150);
     for (const [p, r] of LMKS) DCLEAR.push([[p[0] - r, p[1] - r], [p[0] + r, p[1] - r], [p[0] + r, p[1] + r], [p[0] - r, p[1] + r]]); }
@@ -3320,28 +3667,29 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
     const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xff2a1a, size: 6, sizeAttenuation: false, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false })); p.visible = false; scene.add(p);
     LMK.push([{ set emissiveIntensity(v) { p.visible = v > 0; } }, 1]); }
 }
-// ---------------------------------------------------------------- the Long Island gantries at Gantry Plaza State Park (from the owner's photos): two
+// ---------------------------------------------------------------- the Long Island gantries at Gantry Plaza State Park: two
 // transfer-bridge gantries side by side at the water's edge, each a black steel frame of three X-braced lattice towers under a deep truss
 // girder, with two gabled sign houses on top reading LONG and ISLAND in big salmon-orange block letters with pale outlines (lit at night),
 // the operator's cab hanging below the girder beside the middle tower, and the hoist counterweights on rods. They face Manhattan and sit
 // where the line from the UN Secretariat through U Thant Island reaches the Queens shore.
-{ const U = window.UNPOS, T = window.UTHANT;
+{ const U = window.UNPOS, T = window.UTHANT; let gs = 5150; const rnd = () => { gs = (gs * 1664525 + 1013904223) >>> 0; return gs / 4294967296; };   // its own random seed
   if (U && T) {
     const vl = Math.hypot(T[0] - U[0], T[1] - U[1]), v = [(T[0] - U[0]) / vl, (T[1] - U[1]) / vl];
     let k = 0; while (k < 4000 && sdfAt(T[0] + v[0] * k, T[1] + v[1] * k) < 0) k += 4;          // off U Thant Island
     while (k < 6000 && sdfAt(T[0] + v[0] * k, T[1] + v[1] * k) >= 0) k += 2;                     // across the east channel to the Queens shore
     const P = [T[0] + v[0] * k, T[1] + v[1] * k], ey = v, ex = [ey[1], -ey[0]], ANG = Math.atan2(ex[1], ex[0]);   // ey: inland, away from Manhattan; ex: left to right seen from Manhattan
-    const W = 132, D = 36, ZB = 54, ZG = 62, ZH = 76, ZR = 81;                                                    // width, depth, girder bottom and top, house eaves, roof ridge
-    const STEEL = cmat(0x26292c), HOUSE = cmat(0x2c2f33), ROOF = cmat(0x3b3e41), WIN = cmat(0x8c9296);
+    const DECK = 8.5, W = 98, D = 36, ZB = 54, ZG = 62, ZH = 76, ZR = 81;                                                    // width, depth, girder bottom and top, house eaves, roof ridge
+    const STEEL = cmat(0x26292c), HOUSE = cmat(0x2c2f33), ROOF = cmat(0x3b3e41), WIN = cmat(0x8c9296), PLANK = cmat(0x8f8573), FASCIA = cmat(0x5c5245), RAIL = cmat(0x9ea2a2), FLOAT = cmat(0x7d7a72), PILE = cmat(0x4a4634), CONCRETE = cmat(0x8e8a82), STAIN = cmat(0x4c4a43), CAPC = cmat(0x9d998f);
+    const PILEG = new THREE.CylinderGeometry(0.75, 0.8, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     const unit = new THREE.BoxGeometry(1, 1, 1), M4 = new THREE.Matrix4(), Qm = new THREE.Quaternion(), V3 = new THREE.Vector3(), S3 = new THREE.Vector3(), X1 = new THREE.Vector3(1, 0, 0);
     const mem = [], solid = [];                                                                // steel members (instanced), solid boxes [group-local]
     const bar = (a, b, w) => mem.push([a, b, w]), blk = (x0, x1, y0, y1, z0, z1, m) => solid.push([x0, x1, y0, y1, z0, z1, m]);
-    function tower(xc, tw) { const xs = [xc - tw / 2, xc + tw / 2], ys = [0, D], z0 = -3, z1 = ZB;
+    function tower(xc, tw) { const xs = [xc - tw / 2, xc + tw / 2], ys = [0, D], z0 = -2, z1 = ZB; TW.push([xc, tw]);
       for (const x of xs) for (const y of ys) bar([x, y, z0], [x, y, z1], 1.6);                                    // corner posts
       for (let z = z0 + 3; z <= z1; z += 9) { bar([xs[0], 0, z], [xs[1], 0, z], 0.9); bar([xs[0], D, z], [xs[1], D, z], 0.9); bar([xs[0], 0, z], [xs[0], D, z], 0.9); bar([xs[1], 0, z], [xs[1], D, z], 0.9); }
       for (let z = z0 + 3; z + 9 <= z1 + 0.1; z += 9) { for (const y of ys) { bar([xs[0], y, z], [xs[1], y, z + 9], 0.7); bar([xs[1], y, z], [xs[0], y, z + 9], 0.7); }   // X-bracing, front, back and sides
         for (const x of xs) for (let y = 0; y < D - 0.1; y += 12) { bar([x, y, z], [x, y + 12, z + 9], 0.7); bar([x, y + 12, z], [x, y, z + 9], 0.7); } } }
-    tower(-W / 2 + 7, 12); tower(0, 11); tower(W / 2 - 7, 12);
+    const TW = []; tower(-W / 2 + 7, 12); tower(0, 11); tower(W / 2 - 7, 12);
     // the girder: top and bottom chords front and back, verticals and diagonals, a deck under the houses
     for (const y of [0, D]) { bar([-W / 2, y, ZB], [W / 2, y, ZB], 1.8); bar([-W / 2, y, ZG], [W / 2, y, ZG], 1.8);
       for (let x = -W / 2; x <= W / 2 + 0.1; x += 11) bar([x, y, ZB], [x, y, ZG], 1);
@@ -3354,10 +3702,10 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
       for (let x = x0 + 6; x < x1 - 3; x += (x1 - x0 - 12) / 2) bar([x, D / 2, ZR - 1], [x, D / 2, ZR + 5], 1.1);
       for (const x of [x0 + 2.5, x1 - 5.5]) blk(x, x + 3, -1.25, -0.9, ZG + 8.5, ZG + 11.5, WIN); }
     // the operator's cab, hung under the girder to the right of the middle tower, and the counterweights on their rods
-    blk(10, 36, 6, 30, ZB - 26, ZB - 12, HOUSE); blk(9, 37, 5, 31, ZB - 12, ZB - 10.8, ROOF);
-    for (const x of [14, 22, 30]) blk(x, x + 3, 5.65, 6, ZB - 21, ZB - 17.5, WIN);
-    for (const x of [12, 34]) for (const y of [8, 28]) bar([x, y, ZB - 10.8], [x, y, ZB], 0.8);
-    for (const x of [-30, 28]) { bar([x, D / 2, ZB - 16], [x, D / 2, ZB], 0.6); blk(x - 2.5, x + 2.5, D / 2 - 3, D / 2 + 3, ZB - 26, ZB - 16, STEEL); }
+    blk(8, 32, 6, 30, ZB - 26, ZB - 12, HOUSE); blk(7, 33, 5, 31, ZB - 12, ZB - 10.8, ROOF);
+    for (const x of [11, 18.5, 26]) blk(x, x + 3, 5.65, 6, ZB - 21, ZB - 17.5, WIN);
+    for (const x of [10, 30]) for (const y of [8, 28]) bar([x, y, ZB - 10.8], [x, y, ZB], 0.8);
+    for (const x of [-24, 21]) { bar([x, D / 2, ZB - 16], [x, D / 2, ZB], 0.6); blk(x - 2.5, x + 2.5, D / 2 - 3, D / 2 + 3, ZB - 26, ZB - 16, STEEL); }
     // the lettering: a texture on the front face of each house
     function letters(word) { const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const x = cv.getContext('2d');
       let fs = 210; x.font = `bold ${fs}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`; const sp = 0.14, wOf = () => [...word].reduce((a, c) => a + x.measureText(c).width, 0) * (1 + sp);
@@ -3366,9 +3714,62 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
       const m = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, roughness: 0.6, depthWrite: false }); m.map.anisotropy = 8; NIGHT.glow.push(m); return m; }
     const LM = { LONG: letters('LONG'), ISLAND: letters('ISLAND') };
     const meshes = [];
-    for (const off of [-(W / 2 + 38), W / 2 + 38]) {                                                 // the two gantries, side by side along the shore
-      const c = [P[0] + ex[0] * off, P[1] + ex[1] * off]; let j = -300; while (j < 600 && sdfAt(c[0] + ey[0] * j, c[1] + ey[1] * j) >= 0) j += 2;   // front legs at the water's edge
-      const o = [c[0] + ey[0] * j, c[1] + ey[1] * j], G = new THREE.Group(); G.position.set(o[0], o[1], LAND_Z); G.rotation.z = ANG; scene.add(G);
+    // The gantry stands in the water, its front 70 ft out from the
+    // riprap and its back legs 34 ft out, each tower on a concrete footing with old timber stubs in front. The north
+    // pier (21 ft wide, a wider deck at its end, 229 ft out) runs straight out 2 ft clear of the gantry's north end; the Recreational Dock
+    // (30 ft wide, 284 ft out) 2 ft clear of its south end, with two 7 ft finger floats angled off its south side at the water. The
+    // second gantry stands in the next slip north, past the north pier, with the fishing pier and its round end beyond it.
+    // Both gantries and all four piers are placed in one frame, the south gantry's (98 ft long):
+    // the north gantry is 116 ft long, its center 252 ft north of the south gantry's and its front 164 ft further inland, spanning the slip
+    // between the Skyline pier and the fishing pier with its back at the plaza's edge.
+    const frames = [], c0 = [P[0] + ex[0] * 60, P[1] + ex[1] * 60]; let j0 = -300; while (j0 < 600 && sdfAt(c0[0] + ey[0] * j0, c0[1] + ey[1] * j0) >= 0) j0 += 2;   // the water's edge
+    j0 -= 70;                                                                                           // the south gantry's front 70 ft out from it
+    const OB = [c0[0] + ey[0] * j0, c0[1] + ey[1] * j0];
+    for (const [xc, yF, sx] of [[-252, 164, 116 / 98], [0, 0, 1]]) {                                 // the north gantry, the south gantry
+      const o = [OB[0] + ex[0] * xc + ey[0] * yF, OB[1] + ex[1] * xc + ey[1] * yF], G = new THREE.Group(); G.position.set(o[0], o[1], LAND_Z); G.rotation.z = ANG; G.scale.x = sx; scene.add(G);
+      const W2 = (x, y) => [o[0] + ex[0] * x * sx + ey[0] * y, o[1] + ex[1] * x * sx + ey[1] * y]; frames.push({ o, G, W2 });
+      for (const [xc, tw] of TW) { const x0 = xc - tw / 2 - 3, x1 = xc + tw / 2 + 3, y0 = -3, y1 = D + 3;         // a concrete footing under each tower, up from the riverbed
+        const f = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, 24), CONCRETE); f.position.set((x0 + x1) / 2, (y0 + y1) / 2, -14); G.add(f);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.3, y1 - y0 + 0.3, 4), STAIN); band.position.set((x0 + x1) / 2, (y0 + y1) / 2, -LAND_Z + 0.5); G.add(band);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - 1, y1 - y0 - 1, 0.6), CAPC); cap.position.set((x0 + x1) / 2, (y0 + y1) / 2, -1.7); G.add(cap);
+        const q = [W2(x0, y0), W2(x1, y0), W2(x1, y1), W2(x0, y1)]; for (let k = 0; k < 4; k++) GANTRY_OBS.push([...q[k], ...q[(k + 1) % 4], 0]); }
+      if (sx === 1) for (let x = -W / 2 + 10; x <= W / 2 - 10; x += 6.5) for (const y of [-12, -22]) {   // old timber stubs in the water in front of the south gantry
+        if (rnd() < 0.4) continue; const h = 2 + rnd() * 4.5, pm = new THREE.Mesh(PILEG, PILE); pm.scale.set(1, 1, LAND_Z + 6 + h); pm.position.set(x + (rnd() - 0.5) * 2, y + (rnd() - 0.5) * 2, -LAND_Z - 6); G.add(pm);
+        const wp = W2(pm.position.x, pm.position.y); GANTRY_OBS.push([...wp, ...wp, 0.8]); }
+      buildGantry(G, o); }
+    // the piers, in the south gantry's frame (x along the shore, + south; y inland from its front legs)
+    { const { G, W2 } = frames[1], zD = DECK - LAND_Z, PL = [], RP = [], RR = [];
+      const shoreY = x => { let y = -700; while (y < 600 && sdfAt(...W2(x, y)) >= 0) y += 2; return y; };   // where the water ends along this line
+      const rail = (xa, ya, xb, yb) => { RR.push([xa, ya, xb, yb]); const n = Math.max(1, Math.round(Math.hypot(xb - xa, yb - ya) / 8)); for (let k = 0; k <= n; k++) RP.push([xa + (xb - xa) * k / n, ya + (yb - ya) * k / n]); };
+      const deck = (x0, x1, y0, y1, rails) => { const d = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, 1), PLANK); d.position.set((x0 + x1) / 2, (y0 + y1) / 2, zD - 0.5); G.add(d);
+        const fa = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.6, y1 - y0, 1.6), FASCIA); fa.position.set((x0 + x1) / 2, (y0 + y1) / 2, zD - 1.6); G.add(fa);
+        const nx = Math.max(2, Math.round((x1 - x0) / 10)); for (let y = y0 + 3; y <= y1 - 1; y += 11) for (let k = 0; k <= nx; k++) PL.push([x0 + 1.5 + (x1 - x0 - 3) * k / nx, y]);
+        if (rails.includes('l')) rail(x0 + 0.4, y0 + 0.4, x0 + 0.4, y1); if (rails.includes('r')) rail(x1 - 0.4, y0 + 0.4, x1 - 0.4, y1); if (rails.includes('f')) rail(x0 + 0.4, y0 + 0.4, x1 - 0.4, y0 + 0.4);
+        const q = [W2(x0, y0), W2(x1, y0), W2(x1, y1), W2(x0, y1)]; for (let k = 0; k < 4; k++) GANTRY_OBS.push([...q[k], ...q[(k + 1) % 4], 0]); };
+      // the north pier: its body, and the wider deck at its end
+      { const ys = shoreY(-57.5); deck(-68, -47, -96, Math.max(-60, ys + 15), 'lr'); deck(-84, -58, -133, -96, 'lrf'); }   
+      // the Recreational Dock and its two finger floats
+      { const ys = shoreY(62); deck(47, 77, -249, Math.max(-200, ys + 15), 'lrf');
+        for (const [xa, ya, xb, yb] of [[77, -111, 126, -71], [77, -91, 128, -41]]) { const L = Math.hypot(xb - xa, yb - ya);
+          const fl = new THREE.Mesh(new THREE.BoxGeometry(L, 7, 1.4), FLOAT); fl.rotation.z = Math.atan2(yb - ya, xb - xa); fl.position.set((xa + xb) / 2, (ya + yb) / 2, -LAND_Z + 1.2); G.add(fl);
+          GANTRY_OBS.push([...W2(xa, ya), ...W2(xb, yb), 3.5]); } }
+      // the fishing pier, south of the north gantry: a D-shaped end 48 ft across, round on the river side, on a 17 ft walkway
+      { const xc = -179, yc = 46; deck(-203, -155, yc, 83, 'lr'); deck(-195, -178, 83, Math.max(100, shoreY(-186.5) + 15), 'lr'); rail(-202.6, 82.6, -195, 82.6); rail(-178, 82.6, -155.4, 82.6);
+        const rd = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 1, 32).rotateX(Math.PI / 2), PLANK); rd.position.set(xc, yc, zD - 0.5); G.add(rd);
+        const rf = new THREE.Mesh(new THREE.CylinderGeometry(24.3, 24.3, 1.6, 32).rotateX(Math.PI / 2), FASCIA); rf.position.set(xc, yc, zD - 1.6); G.add(rf);
+        for (let k = 0; k < 16; k++) { const a0 = Math.PI + k / 16 * Math.PI, a1 = Math.PI + (k + 1) / 16 * Math.PI; rail(xc + Math.cos(a0) * 23.6, yc + Math.sin(a0) * 23.6, xc + Math.cos(a1) * 23.6, yc + Math.sin(a1) * 23.6); }
+        for (let k = 0; k < 10; k++) { const a = Math.PI + k / 9 * Math.PI; PL.push([xc + Math.cos(a) * 20, yc + Math.sin(a) * 20]); }
+        for (let k = 0; k < 16; k++) { const a = Math.PI + k / 16 * Math.PI, b = Math.PI + (k + 1) / 16 * Math.PI; GANTRY_OBS.push([...W2(xc + Math.cos(a) * 24, yc + Math.sin(a) * 24), ...W2(xc + Math.cos(b) * 24, yc + Math.sin(b) * 24), 0]); } }
+      // the Midtown Manhattan Skyline pier, north of the north gantry: 18 ft wide, out to 62 ft past the south gantry's front line
+      deck(-330, -312, -62, Math.max(-20, shoreY(-321) + 15), 'lrf');
+      const pm = new THREE.InstancedMesh(PILEG, PILE, PL.length), M = new THREE.Matrix4(), Sv = new THREE.Vector3(1, 1, zD - 2 + LAND_Z + 12), Qi = new THREE.Quaternion(), Vv = new THREE.Vector3();
+      PL.forEach(([x, y], i) => pm.setMatrixAt(i, M.compose(Vv.set(x, y, -LAND_Z - 12), Qi, Sv))); pm.frustumCulled = false; G.add(pm);
+      const rp = new THREE.InstancedMesh(unit, RAIL, RP.length + RR.length * 2), X = new THREE.Vector3(1, 0, 0); let i = 0;
+      for (const [x, y] of RP) rp.setMatrixAt(i++, M.compose(Vv.set(x, y, zD + 1.75), Qi.identity(), new THREE.Vector3(0.35, 0.35, 3.5)));
+      for (const [xa, ya, xb, yb] of RR) { const L = Math.hypot(xb - xa, yb - ya); Qi.setFromUnitVectors(X, new THREE.Vector3((xb - xa) / L, (yb - ya) / L, 0));
+        for (const z of [zD + 3.5, zD + 1.8]) rp.setMatrixAt(i++, M.compose(Vv.set((xa + xb) / 2, (ya + yb) / 2, z), Qi, new THREE.Vector3(L, 0.3, z > zD + 3 ? 0.35 : 0.15))); }
+      rp.frustumCulled = false; G.add(rp); G.updateMatrixWorld(true); }
+    function buildGantry(G, o) {
       const sm = new THREE.InstancedMesh(unit, STEEL, mem.length);
       mem.forEach(([a, b, w], i) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
         Qm.setFromUnitVectors(X1, d.normalize()); sm.setMatrixAt(i, M4.compose(V3.copy(A).add(B).multiplyScalar(0.5), Qm, S3.set(L + w * 0.5, w, w))); });
@@ -3386,9 +3787,201 @@ window.lmkRecolor = S => { for (const [m, a, b] of LMKC) { if (typeof a === 'num
     window.GANTRIES = { P, n: meshes.length };
   }
 }
-// ---------------------------------------------------------------- placeholder city along the rest of the shoreline
+// ---------------------------------------------------------------- the shore's edge in relief, everywhere the landings, Greenpoint and Roosevelt Island's tip
+// don't already detail it. Cross-sections swept along the bank's drawn outline (so they sit on the wall that's there):
+//   rail    bulkhead with a stone cap, the wall face stained at the tide line, an esplanade with a railing, lamps and benches
+//   bulk    the same bulkhead, industrial: bollards and timber fender piles, no railing
+//   deck    an esplanade on piles over the water (Waterside Plaza's platform), railing at its outer edge, dark water under it
+//   riprap  a rock slope down into the water, stained and weedy below the tide line, an esplanade railing set back on top
+//   soft    a lawn sloping to a sandy, muddy edge (Bushwick Inlet Park)
+//   steps   concrete steps down to the water (Domino Park)
+// Which stretch gets which is the table in TYPE below. Plus: textures for concrete,
+// pavers, decking, grass, sand and stone; ladders; life rings; floating debris; foam, a murkier tint and shade on the water near the
+// edge (from a shore-distance texture the water shader reads); spray off the walls when the waves are up.
+{ const PX = [-AX[1], AX[0]], sOf = (x, y) => (x - NMID[0]) * AX[0] + (y - NMID[1]) * AX[1], lOf = (x, y) => (x - NMID[0]) * PX[0] + (y - NMID[1]) * PX[1];
+  let sd = 9817; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; }, R = (a, b) => a + rnd() * (b - a);
+  const X0 = RLO[0], X1 = X0 + RNX * RRES, Y0 = RLO[1], Y1 = Y0 + RNY * RRES, border = (x, y) => x < X0 + 80 || x > X1 - 80 || y < Y0 + 80 || y > Y1 - 80;
+  // ---- stretches already detailed: the landings' waterfronts, Greenpoint's traced coast and Transmitter Park, Roosevelt Island's tip and U Thant Island
+  const DH = new Map(), dkey = (x, y) => Math.floor(x / 50) + ',' + Math.floor(y / 50);
+  const mark = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) DH.set((Math.floor(x / 50) + i) + ',' + (Math.floor(y / 50) + j), 1); };
+  const markLine = pts => { for (let k = 0; k + 1 < pts.length; k++) { const [a, b] = [pts[k], pts[k + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let d = 0; d <= L; d += 20) mark(a[0] + (b[0] - a[0]) * d / L, a[1] + (b[1] - a[1]) * d / L); } };
+  for (const p of WF_DONE) mark(p[0], p[1]);
+  markLine(C.shore); for (const k in C.tp) { const v = C.tp[k]; if (Array.isArray(v) && Array.isArray(v[0]) && typeof v[0][0] === 'number') markLine([...v, v[0]]); }
+  for (const [ax, ay, bx, by] of RI_OBS) markLine([[ax, ay], [bx, by]]);
+  const isDone = (x, y) => DH.has(dkey(x, y));
+  // ---- which kind of edge (river frame: s along the river from the Queensboro Bridge, + south; l across it, + toward Queens/Brooklyn)
+  function TYPE(x, y) { const s = sOf(x, y), l = lOf(x, y);
+    for (const f of SHORE_OVR) { const ty = f(x, y); if (ty) return ty; }             // set by the landings drawn in detail (Hunters Point South's pier)
+    if (s < 900 && l > 300 && l < 1250) return 'rail';                                   // Roosevelt Island's seawall promenade
+    if (l < 0) return s > 8000 && s < 10000 ? 'deck' : 'rail';                             // Manhattan: the esplanade (Waterside Plaza on its platform)
+    if (s < -2000) return 'bulk';                                                          // Ravenswood, industrial
+    if (s < 900) return 'riprap';                                                          // Queensbridge Park
+    if (s < 4400) return 'rail';                                                           // Long Island City's esplanade
+    if (s < 7600) return 'riprap';                                                         // Gantry Plaza's south end, Hunters Point South
+    if (s < 11000) return 'bulk';                                                          // Newtown Creek, Greenpoint's industrial edge
+    if (s < 14000) return 'rail';
+    if (s < 15600) return 'soft';                                                          // Bushwick Inlet Park
+    if (s < 18100) return 'rail';
+    if (s < 19350) return 'steps';                                                         // Domino Park
+    return 'bulk'; }                                                                       // south of the Williamsburg Bridge
+  const TOE = { rail: 0, bulk: 0, deck: 0, riprap: 16, soft: 14, steps: 16, parapet: 0 };               // how far the edge reaches out past the wall
+  // ---- textures (gray, so the material color still sets the hue and the color schemes still work)
+  function tex(draw, rep = 1) { const cv = document.createElement('canvas'); cv.width = cv.height = 256; const x = cv.getContext('2d'); draw(x);
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; }
+  const noise = (x, lo, hi, n = 2600, r = [1, 3]) => { for (let i = 0; i < n; i++) { const v = Math.round(R(lo, hi)); x.fillStyle = `rgb(${v},${v},${v})`; const w = R(...r); x.fillRect(R(0, 256), R(0, 256), w, w); } };
+  const fill = (x, v) => { x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(0, 0, 256, 256); };
+  const T = {
+    concrete: tex(x => { fill(x, 228); noise(x, 205, 248, 4000); x.fillStyle = 'rgba(0,0,0,0.10)'; for (const y of [0, 128]) x.fillRect(0, y, 256, 2); for (const xx of [0, 85, 170]) x.fillRect(xx, 0, 2, 256); }),
+    pavers: tex(x => { fill(x, 160); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const v = Math.round(R(212, 246)); x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(i * 32 + 1.5, j * 32 + 1.5, 29, 29); } noise(x, 190, 250, 1500); }),
+    wood: tex(x => { fill(x, 120); for (let i = 0; i < 8; i++) { const v = Math.round(R(200, 240)); x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(i * 32 + 2, 0, 28, 256); }
+      x.fillStyle = 'rgba(0,0,0,0.08)'; for (let k = 0; k < 160; k++) x.fillRect(R(0, 256), R(0, 256), 1, R(20, 90)); }),
+    grass: tex(x => { fill(x, 215); noise(x, 170, 250, 6000, [2, 6]); }),
+    sand: tex(x => { fill(x, 232); noise(x, 200, 252, 6000, [1, 2]); }),
+    stone: tex(x => { fill(x, 220); noise(x, 160, 255, 3000, [2, 7]); }) };
+  const tmat = (hex, t, rough = 0.9) => { const m = cmat(hex); m.map = t; m.roughness = rough; m.vertexColors = true; m.side = THREE.DoubleSide; m.needsUpdate = true; return m; };
+  const M = { cap: tmat(0xb7b2a7, T.concrete), wall: tmat(0xa29d92, T.concrete), pave: tmat(0xc6c0b4, T.pavers), wood: tmat(0x8a7a66, T.wood), under: tmat(0x4a4339, T.wood),
+              grass: tmat(0x82955f, T.grass), sand: tmat(0xb8a98a, T.sand), slope: tmat(0x5f5a52, T.stone), step: tmat(0xb0aba1, T.concrete), rail: cmat(0x40464a) };
+  // ---- samples along the drawn outline: every 5 ft, with the outward normal (toward the water) mitred at the outline's corners
+  const runs = [];                                                                   // [{ type, pts: [{ x, y, nx, ny, tx, ty, u }] }]
+  for (const ring of RIVER.landrings) {
+    const n = ring.length - (ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? 1 : 0), segN = [];
+    for (let k = 0; k < n; k++) { const a = ring[k], b = ring[(k + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L;
+      let nx = ty, ny = -tx; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (sdfAt(mx + nx * 30, my + ny * 30) < sdfAt(mx - nx * 30, my - ny * 30)) { nx = -nx; ny = -ny; } segN.push([nx, ny, tx, ty, L]); }
+    let cur = null, u = 0;
+    for (let k = 0; k < n; k++) { const a = ring[k], b = ring[(k + 1) % n], [nx, ny, tx, ty, L] = segN[k], st = Math.max(1, Math.round(L / 5));
+      for (let i = 0; i <= st; i++) { if (i === st && k + 1 < n) continue; const f = i / st, x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f;
+        let mx = nx, my = ny; if (i === 0) { const [px, py] = segN[(k - 1 + n) % n]; mx = nx + px; my = ny + py; const ml = Math.hypot(mx, my) || 1, c = Math.max(0.5, (mx * nx + my * ny) / ml); mx = mx / ml / c; my = my / ml / c; }
+        const ok = !border(x, y) && !isDone(x, y) && sdfAt(x + nx * 40, y + ny * 40) > 8, type = ok ? TYPE(x, y) : null;
+        if (!type || (cur && cur.type !== type)) { if (cur && cur.pts.length > 1) runs.push(cur); cur = null; }
+        if (type) { if (!cur) cur = { type, pts: [] }; u += 5; cur.pts.push({ x, y, nx: mx, ny: my, tx, ty, u }); } } }
+    if (cur && cur.pts.length > 1) runs.push(cur); }
+  // ---- swept strips, merged per material and per 6000 ft tile (few draw calls; each tile culled and tested for the seaplane on its own)
+  const BUF = new Map(), TILE = 6000;
+  const buf = (mt, x, y) => { const k = mt.uuid + ':' + Math.floor(x / TILE) + ',' + Math.floor(y / TILE); if (!BUF.has(k)) BUF.set(k, { mt, p: [], c: [], uv: [], i: [] }); return BUF.get(k); };
+  // profile: [[off, z, shade], ...] (off: ft out over the water from the wall line; shade: a darkening for stains and shadows, 1 = none)
+  function sweep(run, prof, mt, uvScale = 16) { const P = run.pts;
+    for (let c0 = 0; c0 + 1 < P.length; c0 += 40) { const ch = P.slice(c0, Math.min(P.length, c0 + 41)), B = buf(mt, ch[0].x, ch[0].y), base = B.p.length / 3;
+      let vacc = 0; const vs = [0]; for (let j = 1; j < prof.length; j++) { vacc += Math.hypot(prof[j][0] - prof[j - 1][0], prof[j][1] - prof[j - 1][1]); vs.push(vacc); }
+      for (const q of ch) for (let j = 0; j < prof.length; j++) { const [o, z, sh = 1] = prof[j]; B.p.push(q.x + q.nx * o, q.y + q.ny * o, z); B.c.push(sh, sh * (sh < 1 ? 1.04 : 1), sh * (sh < 1 ? 0.94 : 1)); B.uv.push(q.u / uvScale, vs[j] / uvScale); }
+      const m = prof.length; for (let a = 0; a + 1 < ch.length; a++) for (let j = 0; j + 1 < m; j++) { const v0 = base + a * m + j, v1 = v0 + m; B.i.push(v0, v1, v0 + 1, v0 + 1, v1, v1 + 1); } } }
+  // the tide-line stain on a face from z0 to z1 (below +1 ft dark, fading out by +4.5 ft)
+  const stain = z => z < 1 ? 0.5 : z < 4.5 ? 0.5 + 0.5 * (z - 1) / 3.5 : 1;
+  const face = (off, z0, z1) => [-4, 0, 1, 2.5, 4.5, LAND_Z].filter(z => z > z0 && z < z1).concat([z0, z1]).sort((a, b) => a - b).map(z => [off, z, stain(z)]);
+  // ---- instanced props, gathered per tile
+  const INST = new Map(), put = (geo, mt, key, x, y, m4, col) => { const k = key + ':' + Math.floor(x / TILE) + ',' + Math.floor(y / TILE); if (!INST.has(k)) INST.set(k, { geo, mt, ms: [], cs: [] }); const E = INST.get(k); E.ms.push(m4.clone()); E.cs.push(col); };
+  const M4 = new THREE.Matrix4(), Qt = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), WHITE = new THREE.Color(1, 1, 1);
+  const G = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8).rotateX(Math.PI / 2), rock: new THREE.IcosahedronGeometry(1, 0), ring: new THREE.TorusGeometry(1.2, 0.32, 6, 14).rotateX(Math.PI / 2) };
+  const at = (q, o, along = 0) => [q.x + q.nx * o + q.tx * along, q.y + q.ny * o + q.ty * along];
+  const ang = q => Math.atan2(q.ty, q.tx);
+  const boxAt = (key, mt, q, o, along, z, w, d, h, col = WHITE) => { const [x, y] = at(q, o, along); put(G.box, mt, key, x, y, M4.compose(V.set(x, y, z + h / 2), Qt.setFromAxisAngle(Z, ang(q)), S.set(w, d, h)), col); };
+  const cylAt = (key, mt, q, o, along, z, r, h, col = WHITE) => { const [x, y] = at(q, o, along); put(G.cyl, mt, key, x, y, M4.compose(V.set(x, y, z), Qt.identity(), S.set(r * 2, r * 2, h)), col); };
+  const LAMPC = cmat(0x3a3f42), GLOBE = cmat(0xe9e4d4), BENCH = cmat(0x6e5a45), IRON = cmat(0x2b2d2f), ORANGE = cmat(0xe2622a), PILEW = cmat(0x5a4c3c), ROCKM = tmat(0x8a857b, T.stone);
+  ROCKM.vertexColors = false; ROCKM.side = THREE.FrontSide;
+  // ---- build each run
+  const WATERPTS = [];                                                                   // for spray and debris: points on the water at the edge's toe
+  for (const run of runs) { const P = run.pts, ty = run.type, top = LAND_Z;
+    if (ty === 'rail' || ty === 'bulk' || ty === 'deck') {
+      sweep(run, face(0.08, -4, top - 0.35), M.wall, 12);                                   // the wall face, stained at the tide line
+      sweep(run, [[0.08, top - 0.35], [0.9, top - 0.35], [0.9, top + 0.9], [-1.7, top + 0.9], [-1.7, top + 0.1]], M.cap, 8);   // the cap stone
+      if (ty !== 'bulk') sweep(run, [[-1.7, top + 0.22], [-18, top + 0.22]], M.pave, 10); }  // esplanade paving
+    if (ty === 'parapet') {                                                                 // a bulkhead, a low ledge for the bollards, the parapet behind it
+      sweep(run, face(0.08, -4, top + 0.1), M.wall, 12);
+      sweep(run, [[0.08, top + 0.1], [0.9, top + 0.1], [0.9, top + 0.6], [-2.6, top + 0.6], [-2.6, top + 3.0], [-4.2, top + 3.0], [-4.2, top + 0.3]], M.cap, 8); }
+    if (ty === 'deck') {
+      sweep(run, [[-1, top + 0.95], [16, top + 0.95]], M.wood, 12); sweep(run, [[16, top + 0.95], [16, top - 0.9], [0.9, top - 0.9]], M.under, 12); }
+    if (ty === 'riprap') {
+      sweep(run, [[18, -5, 0.45], [12, 1, 0.5], [9, 3.2, 0.8], [0.4, top + 0.1, 1], [-8, top + 0.15, 1]], M.slope, 10);   // about 1 in 2, from the top of the bank out into the water
+      sweep(run, [[-8, top + 0.2], [-22, top + 0.2]], M.pave, 10); }
+    if (ty === 'soft') {
+      sweep(run, [[-18, top + 0.25], [0.4, top + 0.2], [7, 3.2]], M.grass, 14); sweep(run, [[7, 3.2], [10, 1.4, 0.8], [16, -3.5, 0.55]], M.sand, 10); }
+    if (ty === 'steps') { const st = [[-2, top + 0.2], [0.3, top + 0.2]]; let z = top + 0.2;
+      for (let k = 0; k < 4; k++) { const o = 0.3 + k * 4; z -= 1.6; st.push([o, z + 1.6], [o, z], [o + 4, z]); }
+      st.push([16.3, z], [16.3, -4]); sweep(run, st.map(([o, zz]) => [o, zz, stain(zz)]), M.step, 8);
+      sweep(run, [[-2, top + 0.22], [-18, top + 0.22]], M.pave, 10); }
+    // obstacles along the outer toe, every 30 ft
+    if (TOE[ty] > 0 || ty === 'deck') { const o = ty === 'deck' ? 15 : TOE[ty] - 2; for (let k = 0; k + 6 < P.length; k += 6) SHORE_OBS.push([...at(P[k], o), ...at(P[k + 6], o), 1.5]); }
+    for (let k = 0; k < P.length; k += 4) WATERPTS.push([...at(P[k], TOE[ty] + 2), ty]);
+    // props, spaced by distance along the run
+    const rO = ty === 'deck' ? 15.4 : ty === 'riprap' ? -7.5 : ty === 'steps' ? -1.5 : -1.1;            // the railing's line
+    const wantRail = ty === 'rail' || ty === 'deck' || ty === 'riprap';
+    for (let k = 0; k < P.length; k++) { const q = P[k], d = q.u, zT = ty === 'deck' ? top + 0.95 : top + (ty === 'riprap' ? 0.2 : 0.9);
+      if (wantRail && d % 8 < 5) boxAt('post', M.rail, q, rO, 0, zT, 0.22, 0.22, 3.5);
+      if (ty === 'deck' && d % 10 < 5) { for (const o of [7, 15]) cylAt('pile', PILEW, q, o, 0, -6 + (top - 0.9 + 6) / 2, 0.6, top - 0.9 + 6); }
+      if (ty === 'bulk' && d % 20 < 5) cylAt('fender', PILEW, q, 1.6, 0, -6 + (top + 1.5 + 6) / 2, 0.55, top + 1.5 + 6);
+      if (ty === 'bulk' && d % 40 < 5) { cylAt('bollard', IRON, q, -2.2, 0, top + 0.9 + 1.1, 0.55, 2.2); cylAt('bollard', IRON, q, -2.2, 0, top + 0.9 + 2.3, 0.75, 0.35); }
+      const lampO = ty === 'deck' ? 13 : ty === 'riprap' ? -12 : ty === 'soft' ? -14 : -7;
+      if (ty !== 'bulk' && d % 85 < 5) { const [x, y] = at(q, lampO); const zb = ty === 'deck' ? top + 0.95 : top + 0.2;
+        cylAt('lamp', LAMPC, q, lampO, 0, zb + 7, 0.22, 14); boxAt('globe', GLOBE, q, lampO, 0, zb + 14, 1.1, 1.1, 1.3); NIGHT.lamps.push([x, y, zb + 14.6]); }
+      if (ty !== 'bulk' && ty !== 'parapet' && d % 110 < 5) { const bo = ty === 'deck' ? 10 : ty === 'riprap' ? -14 : -11, zb = ty === 'deck' ? top + 0.95 : top + 0.2;   // a bench facing the water
+        boxAt('bench', BENCH, q, bo, 0, zb + 1.4, 6, 1.6, 0.3); boxAt('bench', BENCH, q, bo - 0.8, 0, zb + 1.7, 6, 0.25, 1.4); for (const a of [-2.6, 2.6]) boxAt('bench', IRON, q, bo, a, zb, 0.25, 1.4, 1.4); }
+      if ((ty === 'rail' || ty === 'deck' || ty === 'steps') && d % 300 < 5) { const lo = ty === 'deck' ? 13.5 : -3;   // a life ring on its post
+        const zb = ty === 'deck' ? top + 0.95 : top + 0.2; boxAt('lrpost', M.rail, q, lo, 0, zb, 0.3, 0.3, 4.6); const [x, y] = at(q, lo - 0.3);
+        put(G.ring, ORANGE, 'lring', x, y, M4.compose(V.set(x, y, zb + 3.6), Qt.setFromAxisAngle(Z, ang(q)), S.set(1, 1, 1)), WHITE); }
+      if (ty === 'parapet' && d % 30 < 5) { cylAt('pbollard', GLOBE, q, -0.9, 0, top + 0.6 + 1.0, 0.5, 2.0); cylAt('pbollard', GLOBE, q, -0.9, 0, top + 0.6 + 2.1, 0.7, 0.4); }
+      if ((ty === 'rail' || ty === 'bulk' || ty === 'parapet') && d % 200 < 5) { for (const a of [-0.8, 0.8]) cylAt('ladder', IRON, q, 0.45, a, (-3 + top + 1) / 2, 0.09, top + 4);   // a ladder down the wall
+        for (let z = -2.5; z < top + 0.5; z += 1) boxAt('ladder', IRON, q, 0.45, 0, z, 1.6, 0.12, 0.12); }
+      if (ty === 'riprap') for (let o0 = 0; o0 < 17; o0 += 2.6) {   // the rocks: packed down the slope, wet and weedy below the tide line
+        if (rnd() < 0.12) continue; const o = o0 + R(0, 2.6), z = top + 0.1 - o * (top + 4) / 17 - 0.3, r = R(1.7, 3.2), [x, y] = at(q, o, R(-2.5, 2.5)), dark = z < 1 ? 0.45 : z < 4 ? 0.7 : R(0.9, 1.08);
+        put(G.rock, ROCKM, 'rock', x, y, M4.compose(V.set(x, y, z + r * 0.3), new THREE.Quaternion().setFromEuler(new THREE.Euler(R(0, 3), R(0, 3), R(0, 3))), S.set(r * R(0.8, 1.3), r * R(0.8, 1.3), r * R(0.5, 0.9))),
+          new THREE.Color(dark * R(0.92, 1.05), dark * R(0.95, 1.05), dark * (z < 1 ? 0.85 : R(0.9, 1.0)))); } }
+    // railings: a top rail and a middle rail, swept
+    if (wantRail) { const zT = ty === 'deck' ? top + 0.95 : top + (ty === 'riprap' ? 0.2 : 0.9);
+      for (const [z, h] of [[zT + 3.5, 0.28], [zT + 1.8, 0.12]]) sweep(run, [[rO - 0.12, z - h], [rO + 0.12, z - h], [rO + 0.12, z], [rO - 0.12, z], [rO - 0.12, z - h]], M.rail, 8); } }
+  // ---- make the meshes
+  const meshes = [];
+  for (const B of BUF.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.c, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2)); g.setIndex(B.i); g.computeVertexNormals(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, B.mt); scene.add(m); meshes.push(m); }
+  for (const E of INST.values()) { const im = new THREE.InstancedMesh(E.geo, E.mt, E.ms.length); let cx = 0, cy = 0;
+    E.ms.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, E.cs[i]); cx += m.elements[12] / E.ms.length; cy += m.elements[13] / E.ms.length; });
+    let r = 0; E.ms.forEach(m => { r = Math.max(r, Math.hypot(m.elements[12] - cx, m.elements[13] - cy)); });
+    const g2 = E.geo.clone(); g2.computeBoundingBox(); g2.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, 10), r + 30); im.geometry = g2;
+    im.userData.tile = { c: g2.boundingSphere.center.clone(), r: g2.boundingSphere.radius }; scene.add(im); meshes.push(im); }
+  // ---- the shore-distance texture for the water: R = distance from the edge's toe (-8 to 56 ft), G = shade under the decks
+  { const W = RNX, H = RNY, D = new Float32Array(W * H).fill(1e9), SH = new Uint8Array(W * H), has = new Uint8Array(W * H);
+    for (const run of runs) { const T0 = TOE[run.type];
+      for (const q of run.pts) { const qx = q.x + q.nx * T0, qy = q.y + q.ny * T0, ci = Math.floor((qx - X0) / RRES), cj = Math.floor((qy - Y0) / RRES);
+        for (let j = cj - 8; j <= cj + 8; j++) for (let i = ci - 8; i <= ci + 8; i++) { if (i < 0 || j < 0 || i >= W || j >= H) continue; const cx = X0 + (i + 0.5) * RRES, cy = Y0 + (j + 0.5) * RRES;
+          const dx = cx - qx, dy = cy - qy, dn = dx * q.nx + dy * q.ny, d = Math.hypot(dx, dy) * (dn < 0 ? -1 : 1), k = j * W + i;
+          if (Math.abs(d) < Math.abs(D[k])) { D[k] = d; has[k] = 1; }
+          if (run.type === 'deck') { const dw = (cx - q.x) * q.nx + (cy - q.y) * q.ny, lat = Math.abs((cx - q.x) * q.tx + (cy - q.y) * q.ty); if (dw > -2 && dw < 18 && lat < 6) SH[k] = Math.max(SH[k], Math.round(200 * (1 - Math.max(0, dw - 14) / 4))); } } } }
+    const data = new Uint8Array(W * H * 2);
+    for (let k = 0; k < W * H; k++) { const d = has[k] ? D[k] : SDF[k]; data[2 * k] = Math.round(Math.max(0, Math.min(1, (d + 8) / 64)) * 255); data[2 * k + 1] = SH[k]; }
+    const dt = new THREE.DataTexture(data, W, H, THREE.RGFormat, THREE.UnsignedByteType); dt.unpackAlignment = 1; dt.magFilter = dt.minFilter = THREE.LinearFilter; dt.needsUpdate = true;
+    Object.assign(WU, { uSh: { value: dt }, uShLo: { value: new THREE.Vector2(X0, Y0) }, uShSize: { value: new THREE.Vector2(W * RRES, H * RRES) }, uShLk: { value: 0 } }); }
+  // ---- spray off the walls when the waves are up, and bits of floating debris near the edge (both near the view only)
+  const SPN = 700, spG = new THREE.BufferGeometry(), spP = new Float32Array(SPN * 3).fill(-999), spV = new Float32Array(SPN * 3), spL = new Float32Array(SPN);
+  spG.setAttribute('position', new THREE.BufferAttribute(spP, 3));
+  const spTex = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })();
+  const spM = new THREE.PointsMaterial({ color: 0xf4f6f6, size: 3.2, map: spTex, transparent: true, opacity: 0.85, depthWrite: false }); const spray = new THREE.Points(spG, spM); spray.frustumCulled = false; scene.add(spray);
+  const WALLPTS = WATERPTS.filter(p => p[2] === 'rail' || p[2] === 'bulk' || p[2] === 'parapet' || p[2] === 'steps' || p[2] === 'riprap');
+  const DBN = 160, debris = new THREE.InstancedMesh(G.box, cmat(0x4d4438), DBN), DB = []; debris.frustumCulled = false; scene.add(debris);
+  for (let k = 0; k < DBN; k++) { const p = WATERPTS[Math.floor(rnd() * WATERPTS.length)]; if (!p) break; const a = R(0, 6.28), o = R(4, 40);
+    DB.push({ x: p[0] + Math.cos(a) * o, y: p[1] + Math.sin(a) * o, a: R(0, 6.28), w: R(1.5, 5), d: R(0.3, 0.9), c: rnd() < 0.2 ? new THREE.Color(0.9, 0.9, 0.85) : new THREE.Color(R(0.8, 1.1), R(0.8, 1.0), R(0.7, 0.9)) }); debris.setColorAt(k, DB[k].c); }
+  let spK = 0, spAcc = 0, nearT = -9, NEAR = [];
+  window.shoreStep = dt => { if (dt <= 0) return; WU.uShLk.value = LIGHTK; const cx = camera.position.x, cy = camera.position.y;
+    // debris rides the waves (only those near the view are moved)
+    for (let k = 0; k < DB.length; k++) { const b = DB[k]; if (Math.abs(b.x - cx) > 1500 || Math.abs(b.y - cy) > 1500) continue; const z = eta(b.x, b.y, t) + 0.1;
+      debris.setMatrixAt(k, M4.compose(V.set(b.x, b.y, z), Qt.setFromAxisAngle(Z, b.a + Math.sin(t * 0.3 + k) * 0.1), S.set(b.w, b.d, 0.35))); }
+    debris.instanceMatrix.needsUpdate = true;
+    // spray: rate grows with the wave height (none below about 1.5 ft)
+    if (t - nearT > 0.5 || t < nearT) { nearT = t; const f = new THREE.Vector3(); camera.getWorldDirection(f);   // the edge near the view and in front of it
+      NEAR = WALLPTS.filter(p => { const dx = p[0] - cx, dy = p[1] - cy; return dx * dx + dy * dy < 450 * 450 && dx * f.x + dy * f.y > 0; }); }
+    const hw = +ui('height').value, rate = NEAR.length ? Math.max(0, hw - 1.4) * NEAR.length * 0.08 : 0; spAcc += rate * dt;
+    while (spAcc > 1) { spAcc -= 1; const p = NEAR[Math.floor(Math.random() * NEAR.length)];
+      const g = sdfGrad(p[0], p[1]), z0 = Math.max(0.5, eta(p[0], p[1], t)), n = 14 + Math.floor(hw * 5);
+      for (let i = 0; i < n; i++) { const k = spK = (spK + 1) % SPN; spP[3 * k] = p[0] + (Math.random() - 0.5) * 8; spP[3 * k + 1] = p[1] + (Math.random() - 0.5) * 8; spP[3 * k + 2] = z0;
+        const up = (8 + Math.random() * 10) * Math.min(2.2, hw / 2); spV[3 * k] = g[0] * Math.random() * 6 + (Math.random() - 0.5) * 3; spV[3 * k + 1] = g[1] * Math.random() * 6 + (Math.random() - 0.5) * 3; spV[3 * k + 2] = up; spL[k] = 0.8 + Math.random() * 0.8; } }
+    for (let k = 0; k < SPN; k++) { if (spL[k] <= 0) { if (spP[3 * k + 2] > -900) spP[3 * k + 2] = -999; continue; } spL[k] -= dt; spV[3 * k + 2] -= 32 * dt;
+      spP[3 * k] += spV[3 * k] * dt; spP[3 * k + 1] += spV[3 * k + 1] * dt; spP[3 * k + 2] += spV[3 * k + 2] * dt; }
+    spG.attributes.position.needsUpdate = true; spM.opacity = 0.8 * (1 - 0.7 * LIGHTK); };
+  window.SPRAYN = () => { let n = 0, ex = []; for (let k = 0; k < SPN; k++) if (spL[k] > 0) { n++; if (ex.length < 4) ex.push([spP[3 * k] | 0, spP[3 * k + 1] | 0, +spP[3 * k + 2].toFixed(1)]); } return [n, NEAR.length, ex, spray.visible, spM.opacity, camera.position.toArray().map(v => v | 0)]; };
+  window.SHORE = { runs: runs.length, len: runs.reduce((a, r) => a + r.pts.length * 5, 0), meshes: meshes.length, byType: runs.reduce((a, r) => (a[r.type] = (a[r.type] || 0) + r.pts.length * 5, a), {}),
+    samples: runs.reduce((a, r) => { if (!a[r.type] || r.pts.length > a[r.type].n) { const q = r.pts[r.pts.length >> 1]; a[r.type] = { n: r.pts.length, x: q.x, y: q.y, nx: q.nx, ny: q.ny, tx: q.tx, ty: q.ty }; } return a; }, {}) };
+}
+// ---------------------------------------------------------------- shoreline city: generic blocks along the rest of the shoreline
 // Laid out in river coordinates (s: along the river from the Queensboro Bridge, lat: across it, + toward Queens/Brooklyn).
-// Rough character by area: Manhattan towers behind the FDR, Stuyvesant Town's brick slabs, housing blocks and East River
+// Character by area: Manhattan towers behind the FDR, Stuyvesant Town's brick slabs, housing blocks and East River
 // Park near the Williamsburg Bridge; LIC towers on the Queens waterfront with parks in front; low-rise Greenpoint;
 // Williamsburg towers and Domino Park; mid-rise Roosevelt Island ringed with trees.
 const cityB = [], cityT = [];                                        // building: [x, y, w, d, h, color]; tree: [x, y, h, r, color]
@@ -3480,14 +4073,14 @@ const cityB = [], cityT = [];                                        // building
 }
 
 // ---------------------------------------------------------------- the city beyond: low proxy blocks filling Manhattan (to the Hudson, Harlem to
-// the Battery), Queens and Brooklyn out to the haze, so the city reads from the air. Plain boxes on a block grid, heights by neighborhood
+// the Battery), Queens and Brooklyn out to the haze. Plain boxes on a block grid, heights by neighborhood
 // (Upper East and West Sides, Harlem, Hell's Kitchen, Chelsea, the Village, the Lower East Side, Chinatown, the Financial District with
 // One World Trade Center; Queens Plaza and Court Square towers, low Astoria and Sunnyside; low Greenpoint and Williamsburg inland, the
 // Downtown Brooklyn towers), Central Park left open as a green rectangle. Kept off the detailed shoreline city, the Midtown blocks and
-// the landmarks, and off the river where it runs on past the traced map. Lit windows at night like the rest; drawn in tiles so each is
+// the landmarks, and off the river and its islands where they run on past the traced map (EXT); thinned out past the map's ends. Lit windows at night like the rest; drawn in tiles so each is
 // culled and only nearby tiles are tested for the seaplane.
 { const PX = [-AX[1], AX[0]], ANG = Math.atan2(AX[1], AX[0]), at = (s, l) => [NMID[0] + AX[0] * s + PX[0] * l, NMID[1] + AX[1] * s + PX[1] * l];
-  let sd = 4113; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };   // its own seed, so the rest of the city is unchanged
+  let sd = 4113; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };   // its own random seed
   const R = (a, b) => a + rnd() * (b - a), pick = a => a[Math.floor(rnd() * a.length)];
   const BRICK = [0x8e5f4e, 0x9a6a58, 0x7f5546, 0xa3735e], BEIGE = [0xbdb3a3, 0xc8bfae, 0xa68a73, 0xb4afa7], GLASS = [0x7b8895, 0x8d99a3, 0x6f7c88, 0x9aa4ac], CONC = [0x9c9b98, 0xb9b6b0, 0xd9d7d1];
   const X0 = RLO[0], X1 = RLO[0] + RNX * RRES, Y0 = RLO[1], Y1 = RLO[1] + RNY * RRES, inMap = (x, y) => x > X0 + 40 && x < X1 - 40 && y > Y0 + 40 && y < Y1 - 40;
@@ -3498,8 +4091,6 @@ const cityB = [], cityT = [];                                        // building
   const occ = (x, y, r) => { const k = OK(x, y); (OCC.get(k) || OCC.set(k, []).get(k)).push([x, y, r]); };
   for (const [x, y, w, d] of cityB) occ(x, y, Math.max(w, d) / 2); for (const [x, y, w, d] of window.MIDFILL || []) occ(x, y, Math.max(w, d) / 2); for (const [p, r] of window.LMKS_ALL || []) occ(p[0], p[1], r);
   const taken = (x, y, r) => { const i0 = Math.floor(x / 500), j0 = Math.floor(y / 500); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const [a, b, q] of OCC.get(i + ',' + j) || []) if (Math.hypot(a - x, b - y) < r + q + 25) return true; return false; };
-  // the river where it runs on past the traced map stays open
-  const corridor = (s, l) => s < 5000 ? l > -650 && l < 2400 : l > -950 && l < 1450;
   // a footprint is fine on the traced map only well back from the shore (the shoreline city has the first 1500 ft), anywhere off it
   const ground = (x, y) => inMap(x, y) ? -sdfAt(x, y) : 1e9, firm = (x, y, w, dp) => { for (const [a, b] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const cx = x + AX[0] * a * w / 2 + PX[0] * b * dp / 2, cy = y + AX[1] * a * w / 2 + PX[1] * b * dp / 2; if (ground(cx, cy) < (inMap(x, y) ? 1450 : 60)) return false; } return true; };
@@ -3524,15 +4115,18 @@ const cityB = [], cityT = [];                                        // building
     if (s < 0) return { h: [35, 90], tall: [0.03, 110, 160], cols: [BRICK, BRICK, BEIGE, CONC], fill: 0.6 };                  // Astoria, Ravenswood
     return { h: [30, 75], cols: [BRICK, BRICK, BEIGE, CONC], fill: 0.6 }; }                                                    // Sunnyside, Greenpoint, the rest
   const BG = [];                                                                       // [x, y, w, dp, h, color]
-  function place(x, y, s, l, z, cs, cl) { if (!z || rnd() > z.fill) return; const tall = z.tall && rnd() < z.tall[0];
+  // thinner the farther it is past the map's ends (north of Roosevelt Island, south of the Williamsburg Bridge) and in the far ring
+  const thin = (s, far) => Math.max(0.2, 1 - Math.max(0, -5500 - s, s - 25500) / 8000) * (far ? 0.55 : 1);
+  function place(x, y, s, l, z, cs, cl, far = false) { if (!z || rnd() > z.fill * thin(s, far)) return; const tall = z.tall && rnd() < z.tall[0];
     const w = (tall ? R(0.35, 0.55) : R(0.5, 0.85)) * cs, dp = (tall ? R(0.35, 0.55) : R(0.5, 0.85)) * cl;
+    if (!inMap(x, y) && EXT.clear(x, y, Math.max(w, dp) / 2 + 80)) return;                       // off the river and its islands past the map
     if (!firm(x, y, w, dp) || taken(x, y, Math.max(w, dp) / 2) || inDClear(x, y, Math.max(w, dp) / 2 + 10)) return;
     BG.push([x, y, w, dp, tall ? R(z.tall[1], z.tall[2]) : R(z.h[0], z.h[1]), pick(pick(z.cols))]); }
   { const CS = 264 * K, CL = 300; for (let s = -20000; s <= S_BAT; s += CS) for (let l = -13000; l <= -500; l += CL) {          // Manhattan: a block along, half a block across
-      const ss = s + R(-15, 15), ll = l + R(-20, 20); if (corridor(ss, ll) && !inMap(...at(ss, ll))) continue; const [x, y] = at(ss, ll); place(x, y, ss, ll, manhattan(ss, ll), CS, CL); } }
+      const ss = s + R(-15, 15), ll = l + R(-20, 20); const [x, y] = at(ss, ll); place(x, y, ss, ll, manhattan(ss, ll), CS, CL); } }
   for (const [l0, l1, C, far] of [[300, 10000, 330, false], [10000, 21000, 480, true]]) for (let s = -20000; s <= 33000; s += C) for (let l = l0; l < l1; l += C) {   // Queens and Brooklyn
-    const ss = s + R(-25, 25), ll = l + R(-25, 25), [x, y] = at(ss, ll); if (!inMap(x, y) && corridor(ss, ll)) continue; place(x, y, ss, ll, outer(ss, ll, far), C, C); }
-  // One World Trade Center, the tallest thing on the skyline: tower and spire
+    const ss = s + R(-25, 25), ll = l + R(-25, 25), [x, y] = at(ss, ll); place(x, y, ss, ll, outer(ss, ll, far), C, C, far); }
+  // One World Trade Center: tower and spire
   { const s = 27000, l = lHud(27000) + 1500, [x, y] = at(s, l); BG.push([x, y, 200, 200, 1368, 0x8fa3b4], [x, y, 8, 8, 1776, 0xd8dcdc]); }
   // drawn in tiles of about 4000 ft, each with its own bounds (culling, and the seaplane's collision test)
   const TILE = 4000, tiles = new Map(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), ANG), V = new THREE.Vector3(), Sc = new THREE.Vector3(), col = new THREE.Color();
@@ -3551,7 +4145,7 @@ const cityB = [], cityT = [];                                        // building
 }
 
 // ---------------------------------------------------------------- the Roosevelt Island Tramway (one block north of the Queensboro: Second Ave
-// and 60th St to the island), kept simple: two lattice towers on Manhattan, one on the island, four cables, two red cabins shuttling
+// and 60th St to the island): two lattice towers on Manhattan, one on the island, four cables, two red cabins shuttling
 // in opposite directions, brightly lit at night. And car lights crossing the Queensboro both ways at night.
 { const [qa, qb] = RIVER.north, ux = (qb[0] - qa[0]), uy = (qb[1] - qa[1]), ql = Math.hypot(ux, uy), U = [ux / ql, uy / ql], N = [-AX[0], -AX[1]];
   const off = (p, k) => [p[0] + N[0] * k, p[1] + N[1] * k];
@@ -3591,7 +4185,7 @@ const cityB = [], cityT = [];                                        // building
     ph1.geometry.attributes.position.needsUpdate = true; pt1.geometry.attributes.position.needsUpdate = true; };
 }
 // ================================================================ damage, smoke, the adrift ferry's beacon, and things drifting in the river
-// Damage: hard or repeated bumps from your ferry add up on tugs and tows, other traffic and the moored ferry. Each hit thickens a trail
+// Damage: hard or repeated bumps from the player's boat add up on tugs and tows, other traffic and the moored ferry. Each hit thickens a trail
 // of smoke. A tug hit hard enough lets go of its barge, which then drifts free; the tug limps on.
 // Flotsam (planks, crates, pallets, tires, life rings) and kayaks in small groups drift with the waves; more of them in rougher water.
 const FLOT = [], PUFFS = [];
@@ -3715,7 +4309,7 @@ function laneLat(s, k) { const i = Math.max(0, Math.min(CH.length - 1, Math.roun
 const GP_S = { name: 'Greenpoint', x: D.hl + 0.6, y: 0, psi: Math.PI, lat: 9 };             // the south berth (the moored ferry's)
 const STOPS = [{ name: 'Greenpoint', docks: [HOME, GP_S], s: riverS(0, 0), gp: true }, ...LANDINGS.map(L => ({ name: L.name, docks: L.docks, s: riverS(L.x, L.y) }))]
   .sort((a, b) => a.s - b.s);
-const dockDir = d => { if (d.face) return 0; const c = Math.cos(d.psi) * AX[0] + Math.sin(d.psi) * AX[1]; return c >= 0 ? 1 : -1; };   // end berths: 1 if you head south into it; river-face berths serve both
+const dockDir = d => { if (d.face) return 0; const c = Math.cos(d.psi) * AX[0] + Math.sin(d.psi) * AX[1]; return c >= 0 ? 1 : -1; };   // end berths: 1 for a boat heading south into it; river-face berths serve both
 function occupied(d, me) {
   if (NPCS.some(n => n !== me && n.dock === d)) return true;
   if (DRV.docked && DRV.at === d) return true;
@@ -3793,7 +4387,7 @@ function buildSeastreak(g, big) {
   return { L, B, stacks: [[-hl - 1, hy, 3.8], [-hl - 1, -hy, 3.8]] };
 }
 // NPC kinds: NYC Ferries (on patrol up and down, or passing through with East 34th St as a stop), Circle Line sightseeing boats and
-// the Water Taxi (built from the same models as your boat), and the big Seastreak commuter catamarans
+// the Water Taxi (built from the same models as the player's boats), and the big Seastreak commuter catamarans
 const NPC_TYPE = { nyc: 'nycferry', circle: 'circleline', taxi: 'watertaxi' };
 function makeNpc(o) {
   const kind = o.kind || 'nyc', g = new THREE.Group(); g.rotation.order = 'ZYX'; const mats = [], S = SCHEMES[ui('scheme').value];
@@ -3802,7 +4396,7 @@ function makeNpc(o) {
   else { const type = NPC_TYPE[kind], F = DATA.ferries[type], flip = type === 'nycferry';   // each mesh was prepared for one end: turn the NYC Ferry so all bows point +x
     F.parts.forEach((p, i) => {
       const mt = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.05, flatShading: true }), key = p.interior ? 'interior' : type === 'nycferry' ? 'nycferry' : 'circleline';
-      mt.color.setHex(S.realFerry ? p.color : S[key]);                    // painted in the current scheme from the start (a ferry spawned later was left white)
+      mt.color.setHex(S.realFerry ? p.color : S[key]);                    // painted in the current scheme from the start 
       mats.push({ mt, real: p.color, key }); ferryGlass(mt, p.label);
       const m = new THREE.Mesh(fGeo[type][i], mt); if (flip) m.rotation.z = Math.PI; g.add(m); });
     Ln = F.len; Bn = F.beam; bow = flip ? F.center[0] - (D.hl + 0.6) : -F.center[0] - (D.hl + 0.6); tipZ = F.tip[2]; }
@@ -3875,7 +4469,7 @@ function npcStep(dt) {
   npcTraffic(dt);
   if (!NPCS.length) return;
   for (const n of [...NPCS]) {
-    // pushes from bumps (the hero's collide() writes bx, by and the knock velocities)
+    // pushes from bumps (the player's collide() writes bx, by and the knock velocities)
     n.x += n.bx; n.y += n.by; n.bx = n.by = 0;
     n.x += n.bvx * dt; n.y += n.bvy * dt; n.psi += n.bvyaw * dt;
     const kd = Math.exp(-dt * 0.9); n.bvx *= kd; n.bvy *= kd; n.bvyaw *= kd;
@@ -3968,7 +4562,7 @@ function npcStep(dt) {
       n.nextLook = t + 0.3;
       let best = 0, bestC = -1e9;
       for (const dd of [0, 0.15, -0.15, 0.3, -0.3, 0.5, -0.5, 0.75, -0.75, 1.05, -1.05]) {
-        const c = Math.min(60, clearance(n, want + dd, 300, ignore)) - Math.abs(dd) * 30 - (dd > 0 ? 3 : 0);   // pass to starboard by habit
+        const c = Math.min(60, clearance(n, want + dd, 300, ignore)) - Math.abs(dd) * 30 - (dd > 0 ? 3 : 0);   // pass to starboard
         if (c > bestC) { bestC = c; best = dd; }
       }
       n.steer = best; n.slow = bestC < 10 ? 0.25 : bestC < 30 ? 0.6 : 1;
@@ -3991,7 +4585,7 @@ function npcStep(dt) {
       if (n.disabled) { const wd = +ui('dir').value * Math.PI / 180, H = +ui('height').value * WAVEK, tc = 2.2 * Math.cos(t / 700); n.x += (Math.cos(wd) * 0.5 * H + AX[0] * tc) * dt; n.y += (Math.sin(wd) * 0.5 * H + AX[1] * tc) * dt; }
     }
     if (n.phase !== 'docked' && !n.noContact) npcContacts(n, dt);
-    // ride the waves like the hero's boat
+    // ride the waves like the player's boat
     const c = Math.cos(n.psi), sn = Math.sin(n.psi), lx = n.L * 0.38, ly = n.B * 0.38;
     const hc = eta(n.x, n.y, t), hf = eta(n.x + c * lx, n.y + sn * lx, t), ha = eta(n.x - c * lx, n.y - sn * lx, t);
     const hp = eta(n.x - sn * ly, n.y + c * ly, t), hs = eta(n.x + sn * ly, n.y - c * ly, t);
@@ -4004,7 +4598,7 @@ function npcStep(dt) {
     n.eng.A = ENG.Amax * (0.12 + 0.88 * Math.min(1, Math.abs(n.u) / 20));
   }
 }
-// contacts: the hull is five circles along its length (as for the hero's boat), checked against the bank, structures and other hulls;
+// contacts: the hull is five circles along its length (as for the player's boat), checked against the bank, structures and other hulls;
 // overlap is taken out gradually and speed into the contact is shed, so nothing jumps
 function npcContacts(n, dt) {
   const k = Math.min(1, dt * 6), C = hullCircles(n, n.x, n.y, n.psi), near = n.dock && (n.phase === 'final' || n.phase === 'docked' || n.phase === 'leave') ? n.dock : null;
@@ -4019,7 +4613,7 @@ function npcContacts(n, dt) {
       if (pen > 0 && d > 1e-6) { px += nx / d * pen; py += ny / d * pen; hit = true; }
     }
   }
-  // other hulls: NPCs share the push; the hero's boat and the moored ferry get a gentle shove through their bump fields
+  // other hulls: NPCs share the push; the player's boat and the moored ferry get a gentle shove through their bump fields
   const others = [...NPCS.filter(o => o !== n).map(o => [o, hullCircles(o, o.x, o.y, o.psi)]),
                   ...slots.map(o => [o, hullCircles(o, o.g.position.x, o.g.position.y, o.g.rotation.z)]),
                   ...TRAF.filter(o => o !== n && !(o.recap && o.recap.barge === n)).map(o => [o, trafCircles(o)])];
@@ -4405,14 +4999,16 @@ const TRAF = [];
   };
   function reattach(n) { const b = n.recap.barge, S = b.tugSave; n.g.remove(S.tg); S.tg.position.x = 0; b.g.add(S.tg);
     b.Lh = b.hoff = 0; b.tugG = S.tg; b.lights = b.lights.concat(S.lights); b.stack = S.stack; b.adrift = false; b.dmg = n.dmg; b.tugSave = null; b.born = t; b.u = 0; despawn(n); }
-  // your ferry can make up to a loose barge's stern notch (bow in, slow, lined up) and push it until you let go
+  // the player's boat can make up to a loose barge's stern notch (bow in, slow, lined up) and push it until released
   window.toggleTow = () => {
     if (DRV.tow) { DRV.tow.towed = false; DRV.tow.born = t; DRV.tow = null; return; }
     const b = window.towCandidate(); if (b) { const c = Math.cos(DRV.psi), sn = Math.sin(DRV.psi), rx = b.x - DRV.x, ry = b.y - DRV.y;
       b.tow0 = { bx: b.x, by: b.y, bp: b.psi, px: DRV.x, py: DRV.y, pp: DRV.psi, t0: t };
-      b.towed = true; DRV.tow = b; if (b.recap) b.recap = null; }
+      b.towed = true; b.hip = !!(player().fw && b === DRV.fwBarge); DRV.tow = b; if (b.recap) b.recap = null; }
   };
   window.towCandidate = () => { const f = player(); if (!f || DRV.docked) return null; const dx = Math.cos(DRV.psi), dy = Math.sin(DRV.psi), bx = DRV.x + dx * -f.cx, by = DRV.y + dy * -f.cx;
+    if (f.fw) { const b = DRV.fwBarge; if (b && TRAF.includes(b) && !b.towed && !b.sinkStart && !b.disabled) { const [hx, hy] = hipSpot(b), ang = Math.abs(Math.atan2(Math.sin(b.psi - DRV.psi), Math.cos(b.psi - DRV.psi)));
+        if (Math.hypot(DRV.x - hx, DRV.y - hy) < 70 && ang < 0.5 && Math.abs(DRV.u) < 8) return b; } return null; }   // the fireworks tug lashes on only to its own barge, on the hip
     for (const b of TRAF) { if (!b.adrift || !b.tugSave || b.towed) continue; const c = Math.cos(b.psi), sn = Math.sin(b.psi), st = b.tugSave.sh + 47.5, nx = b.x + c * st, ny = b.y + sn * st;
       const ang = Math.abs(Math.atan2(Math.sin(b.psi - DRV.psi), Math.cos(b.psi - DRV.psi)));
       if (Math.hypot(bx - nx, by - ny) < 70 && ang < 0.5 && Math.abs(DRV.u) < 8) return b; } return null; };
@@ -4443,6 +5039,7 @@ const TRAF = [];
       bx: 0, by: 0, bvx: o.ovx || 0, bvy: o.ovy || 0, bvyaw: o.ovyaw || 0, bvroll: 0, nextObs: 0, id: 'tr' + (seq++), dmg: o.dmg || 0, lastDmg: o.lastDmg };
     b.eng = { on: true, runs: [[-100, null]], x, y, ax: 1, ay: 0 }; setPower(b.eng, 0.45); engines[b.id] = b.eng;
     TRAF.push(b); return b; };
+  window.trafDespawn = b => despawn(b);
   function despawn(b) { if (window.cgCleanup) cgCleanup(b); scene.remove(b.g); b.g.traverse(o => o.geometry && o.geometry.dispose()); delete engines[b.id]; TRAF.splice(TRAF.indexOf(b), 1); }
   // every hull as circles along its length: [x, y, r, owner]
   // hull circles; a barge whose tug has left uses its own length (hoff: offset of its center from the boat's origin)
@@ -4461,7 +5058,7 @@ const TRAF = [];
       const s = riverS(b.x, b.y);
       if ((b.dir > 0 && s > S_SOUTH + 2600 || b.dir < 0 && s < -2600) && hidden(b.x, b.y, b.L / 2)) { despawn(b); continue; }
       if (b.dir > 0 && s > S_SOUTH + 6000 || b.dir < 0 && s < -6000) { despawn(b); continue; }
-      // what is ahead: ferries (the hero's and the NPCs), other traffic
+      // what is ahead: ferries (the player's and the NPCs), other traffic
       const c = Math.cos(b.psi), sn = Math.sin(b.psi), look = b.small ? 320 : b.mid ? 380 : 450;
       let threat = 0, side = 0;
       // flee a coast guard fight: run away from the cutter, faster, until it ends
@@ -4507,15 +5104,16 @@ const TRAF = [];
       const acc = b.fire ? 2 : b.cg && !b.heavy ? 10 : b.heavy ? 0.2 : 3; b.u += Math.max(-(b.cg && !b.heavy ? 12 : b.heavy ? 0.25 : 2) * dt, Math.min(acc * dt, vT - b.u));
       b.x += c * b.u * dt; b.y += sn * b.u * dt;
       if (b.adrift) { const wd = +ui('dir').value * Math.PI / 180, H = +ui('height').value * WAVEK, [fx, fy] = flowAt(b.x, b.y); const tc = 2.2 * Math.cos(t / 700); b.x += (Math.cos(wd) * 0.5 * H + AX[0] * tc + fx * 0.04) * dt; b.y += (Math.sin(wd) * 0.5 * H + AX[1] * tc + fy * 0.04) * dt; b.psi += 0.004 * dt;
-        if (t - b.born > 900 && !b.towed) { despawn(b); continue; } }
+        if (t - b.born > 900 && !b.towed && b !== DRV.fwBarge) { despawn(b); continue; } }
       if (b.towed) { const f = player(), dx = Math.cos(DRV.psi), dy = Math.sin(DRV.psi), bowx = DRV.x + dx * -f.cx, bowy = DRV.y + dy * -f.cx, st = b.tugSave.sh + 47.5;
         const T0 = b.tow0;
         if (T0 && t - T0.t0 < 3) { const u = (t - T0.t0) / 3, e = u * u * (3 - 2 * u), bc = Math.cos(b.psi), bs = Math.sin(b.psi);
           b.x = T0.bx; b.y = T0.by; b.psi = T0.bp;
-          const tx = b.x + bc * (st + f.cx), ty = b.y + bs * (st + f.cx), da = Math.atan2(Math.sin(T0.bp - T0.pp), Math.cos(T0.bp - T0.pp));
+          const hs = b.hip ? hipSpot(b) : null, tx = hs ? hs[0] : b.x + bc * (st + f.cx), ty = hs ? hs[1] : b.y + bs * (st + f.cx), da = Math.atan2(Math.sin(T0.bp - T0.pp), Math.cos(T0.bp - T0.pp));
           DRV.x = T0.px + (tx - T0.px) * e; DRV.y = T0.py + (ty - T0.py) * e; DRV.psi = T0.pp + da * e; DRV.u *= 0.9; DRV.v = 0; DRV.r = 0; }
+        else if (b.hip) { const [a, l] = hipOff(b); b.psi = DRV.psi; b.x = DRV.x - (dx * a - dy * l); b.y = DRV.y - (dy * a + dx * l); }   // lashed on the hip
         else { b.x = bowx - dx * st; b.y = bowy - dy * st; b.psi = DRV.psi; } b.u = 0; b.bvx = b.bvy = b.bvyaw = 0; b.born = t;
-        // the barge you push hits the banks and structures: both are pushed back out, and speed into the contact is lost
+        // the barge being pushed hits the banks and structures: both are pushed back out, and speed into the contact is lost
         { let qx2 = 0, qy2 = 0;
           for (const o of [...NPCS, ...TRAF.filter(o => o !== b && !(o.ghostUntil > t))]) { const OC = o.traf ? trafCircles(o) : hullCircles(o, o.x, o.y, o.psi); let hx = 0, hy = 0;
             for (const [ax, ay, ar] of trafCircles(b)) for (const [qx, qy, qr] of OC) { let ex = qx - ax, ey = qy - ay; const d = Math.hypot(ex, ey), pen = ar + qr - d; if (pen > 0 && d > 1e-6) { hx += ex / d * pen; hy += ey / d * pen; } }
@@ -4553,13 +5151,13 @@ const TRAF = [];
 }
 // ================================================================ the coast guard: one cutter now and then, a few response boats; spotlights,
 // chases and gunfire when provoked. Hits damage boats; enough damage disables them (stopped, drifting, black smoke, red flashes).
-// Your boat is never damaged.
+// The player's boat is never damaged.
 const CG = { cutter: null, nextCutter: 90, nextBoat: 10, want: 2, tracers: [] };
 { const R = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
   const alive = o => o === 'P' || ((TRAF.includes(o) || NPCS.includes(o)) && !o.disabled);
   const pos = o => o === 'P' ? [DRV.x, DRV.y] : [o.x, o.y];
   const vel = o => o === 'P' ? [DRV.u * Math.cos(DRV.psi), DRV.u * Math.sin(DRV.psi)] : [(o.u || 0) * Math.cos(o.psi), (o.u || 0) * Math.sin(o.psi)];
-  // damage and disabling (anything but your boat)
+  // damage and disabling (anything but the player's boat)
   window.addDmg = (o, d, friendly) => { if (o && o.type === 'cgcutter' && !friendly) return; if (!o || o === 'P' || o.s !== undefined && o === player()) return; if (o.disabled && window.burnHit) burnHit(o, d); o.dmg = (o.dmg || 0) + d; if (o.traf && o.tugG && !o.adrift) { if (o.dmg >= 40) window.decouple(o); return; } if (!o.disabled && o.dmg >= 40) disable(o); };
   // Mass destruction: every NPC boat and helicopter active right now is knocked out, one at a time, 0.2 to 0.5 s apart
   window.massDestruction = () => { const q = [...TRAF.filter(b => !b.disabled), ...NPCS.filter(n => !n.disabled), ...slots.filter(o => o.s > 0 && o !== player() && !o.disabled), ...HELIS.filter(h => h.state !== 'wrecked'), ...(window.PLANES || []).filter(p => p.state !== 'wrecked')];
@@ -4658,12 +5256,12 @@ const CG = { cutter: null, nextCutter: 90, nextBoat: 10, want: 2, tracers: [] };
     b.g.localToWorld(_a); muzzleFlash(_a, big);
     const d = Math.hypot(p[0] - _a.x, p[1] - _a.y), tf = d / 2200, hit = Math.random() < (big ? 0.6 : 0.45), sc = hit ? 0 : 70;
     CG.tracers.push({ a: _a.clone(), b: new THREE.Vector3(p[0] + v[0] * tf + R(-sc, sc), p[1] + v[1] * tf + R(-sc, sc), 4), t0: t, dur: Math.max(0.12, tf), hit, tg, big }); }
-  // hits carry momentum: a push along the line of fire, scaled down for heavy hulls; your own boat gets knocked off its dock
+  // hits carry momentum: a push along the line of fire, scaled down for heavy hulls; the player's boat gets knocked off its dock
   function shove(o, dx, dy, k) { const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
     if (o === 'P') { if (DRV.docked) { DRV.docked = false; DRV.msg = t; } DRV.dx += dx * k * 0.8; DRV.dy += dy * k * 0.8; DRV.r += (Math.random() - 0.5) * k * 0.01; return; }
     const m = o.type === 'tugonly' ? 0.85 : o.heavy ? 0.12 : o.mid ? 0.45 : 1; o.bvx = (o.bvx || 0) + dx * k / m; o.bvy = (o.bvy || 0) + dy * k / m; o.bvyaw = (o.bvyaw || 0) + (Math.random() - 0.5) * k * 0.01 / m; }
   // the laser: rare. A violet beam from the emitter on the hangar roof, then a small blast around the target that knocks out and tosses
-  // anything within about 70 ft of it (much tamer than the full Pew Pew Lasers)
+  // anything within about 70 ft of it
   const beamM = new THREE.MeshBasicMaterial({ color: 0xc070ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0), beamM); beam.visible = false; beam.frustumCulled = false; scene.add(beam);
   const _up = new THREE.Vector3(0, 1, 0); let beamT = 0, beamFrom = null, beamTo = null, beamTg = null, beamMine = false;
@@ -4692,7 +5290,7 @@ const CG = { cutter: null, nextCutter: 90, nextBoat: 10, want: 2, tracers: [] };
       beamTg = tg; beamT = 0.5; beamMine = true; if (window.condNote) condNote(tg ? 'Laser fired' : 'Laser fired, no target ahead'); }
     else if (keys.laser && t < PW.laserReady) { keys.laser = false; if (window.condNote) condNote('Laser recharging: ' + Math.ceil(PW.laserReady - t) + ' s'); } };
   window.cgFX = () => { let k = 0;
-    // a disabled boat's crew no longer works the searchlight: it goes dark (the AI that aims it has stopped, so it would hang where it last was)
+    // a disabled boat's crew no longer works the searchlight: it goes dark
     for (const b of TRAF) if (b.sp && b.disabled) { const S = b.sp; if (S.cone.visible || S.pool.visible || S.lamp && S.lamp.visible) { S.cone.visible = S.pool.visible = false; if (S.lamp) S.lamp.visible = false; }
       if (b.g.userData.lens && !b.lensDark) { b.g.userData.lens.material.color.setHex(0x8a8a7a); b.lensDark = true; } }
     for (const T of [...CG.tracers]) { const u = (t - T.t0) / T.dur;
@@ -4910,7 +5508,7 @@ const FIRE = { boats: [] };
   };
 }
 // the tidal wave: a single wall of water, about 16 ft, runs up the river from below the Williamsburg Bridge at about 45 knots.
-// As it passes it shoves everything north (and a little sideways): boats, barges, flotsam, the moored ferry, your boat.
+// As it passes it shoves everything north (and a little sideways): boats, barges, flotsam, the moored ferry, the player's boat.
 { let spd = 75;
   window.tidalWave = () => { spd = +ui('twS').value * 1.688; const s0 = S_SOUTH + 1800; TW.list.push({ s: s0, h: +ui('twH').value }); TW.s = 0; if (window.condNote) condNote((TW.list.length > 1 ? 'Another tidal wave' : 'Tidal wave') + ' coming up from below the Williamsburg Bridge, about ' + Math.max(0, Math.round((s0 - riverS(DRV.x, DRV.y)) / spd)) + ' s away'); };
   for (const id of ['twH', 'twS']) ui(id).addEventListener('input', () => { ui('twHV').textContent = ui('twH').value + ' ft'; ui('twSV').textContent = ui('twS').value + ' kn'; });
@@ -5097,7 +5695,7 @@ const PADS = [], HELIS = [], PADL = [];
   makePad(sOf('Stuyvesant Cove') - 620, 2);
 
   // ---- helicopter models: a rounded lathed cabin pod, a tapered tail boom, a thin fin and stabilizer, dark glass, an engine hump,
-  // tube skids, and main rotor blades as thin boards so they read edge-on. Types after the photos.
+  // tube skids, and main rotor blades as thin boards.
   const KINDS = {
     as350: { len: 36, h: 9.5, R: 17.5, blades: 3, cols: [[0xc8262a, 0xf2f2ee], [0xf2f2ee, 0x2a5a9a], [0x1e1e22, 0xc9a24a]], v: 190, nose: 0.55 },
     b407: { len: 38, h: 9.5, R: 17.5, blades: 4, cols: [[0x6a7076, 0x2a2e33], [0xf2f2ee, 0x2a2e33]], v: 200, nose: 0.5 },
@@ -5359,6 +5957,8 @@ const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + ' ft' : (d / 6076).toF
     for (const [m, kk] of LMK) m.emissiveIntensity = kk * k;
     if (CMATS[0x1f2a33]) { CMATS[0x1f2a33].emissive.setHex(0xffd8a0); CMATS[0x1f2a33].emissiveIntensity = 0.75 * k; }
     for (const [hex, c, kk] of [[0xe9e4d4, 0xffe2b0, 1.2], [CANOPY, 0xffe9c4, 0.35]]) if (CMATS[hex]) { CMATS[hex].emissive.setHex(c); CMATS[hex].emissiveIntensity = kk * k; }
+    for (const [hex, c, kk] of NIGHT.emis) if (CMATS[hex]) { CMATS[hex].emissive.setHex(c); CMATS[hex].emissiveIntensity = kk * k; }
+    if (NIGHT.poolMesh) { NIGHT.poolMesh.visible = vis; NIGHT.poolMesh.material.opacity = Math.min(1, k * 1.2); }
     for (const m of NIGHT.glow) { m.emissive.setHex(0xff3030); if (m.emissiveMap !== m.map) { m.emissiveMap = m.map; m.needsUpdate = true; } m.emissiveIntensity = 1.4 * k; }
     const off = k > 0.55; if (off !== fogOff) { fogOff = off; scene.traverse(o => { if (o === water || o === flat || !o.material) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!saved.has(m)) saved.set(m, m.fog); const want = off ? false : saved.get(m); if (m.fog !== want) { m.fog = want; m.needsUpdate = true; } } }); }
@@ -5369,7 +5969,14 @@ const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + ' ft' : (d / 6076).toF
       NIGHT.dock = [...LAND_FLOATS.flatMap(f => [-0.6, 0, 0.6].map(k => [f.g, new THREE.Vector3(k * f.hl, 0, 22)])), ...[-40, 0, 40].map(x => [barge, new THREE.Vector3(x, 0, 22)])];
       NIGHT.dock.forEach(([g, v]) => { g.updateMatrixWorld(); const w = g.localToWorld(v.clone()); NIGHT.refl.push([w.x, w.y, w.z, 0xffd59a, 1.2]); });
       NIGHT.dockArr = new Float32Array(NIGHT.dock.length * 3); NIGHT.dockPts = pts(Array.from({ length: NIGHT.dock.length }, () => [0, 0, 0]), 0xffd9a0, 7); NIGHT.dockPts.frustumCulled = false;
-      P1 = pts(NIGHT.lamps, 0xffd9a0, 7); P2 = pts(NIGHT.bridge, 0xfff1d6, 5); makeCars(); makeRefl(); }
+      P1 = pts(NIGHT.lamps, 0xffd9a0, 7); P2 = pts(NIGHT.bridge, 0xfff1d6, 5); makeCars(); makeRefl();
+      // pools of lamplight on the ground (the parks drawn in detail): their own lamps, plus the shore's lamps inside their zones
+      for (const [x, y, z] of NIGHT.lamps) if (NIGHT.poolZones.some(f => f(x, y))) NIGHT.pools.push([x, y, LAND_Z + 0.5, 34]);
+      if (NIGHT.pools.length) { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+        g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(0.35, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+        const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), color: 0xd9ad74, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), NIGHT.pools.length);
+        const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3();
+        NIGHT.pools.forEach(([x, y, z, r], i) => im.setMatrixAt(i, M.compose(V.set(x, y, z), Q, S.set(r * 2, r * 2, 1)))); im.frustumCulled = false; im.renderOrder = 3; im.visible = false; scene.add(im); NIGHT.poolMesh = im; } }
     fogOff = on; LIGHTK = on ? 1 : 0;
     NIGHT.reflMesh.visible = on; NIGHT.dockPts.visible = on;
     for (const m of FGLASS) m.emissiveIntensity = on ? 0.7 : 0;
@@ -5383,6 +5990,8 @@ const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + ' ft' : (d / 6076).toF
         if (on) { if (!saved.has(m)) saved.set(m, m.fog); if (m.fog) { m.fog = false; m.needsUpdate = true; } }
         else if (saved.has(m) && m.fog !== saved.get(m)) { m.fog = saved.get(m); m.needsUpdate = true; } } });
     for (const [hex, c, k] of [[0xe9e4d4, 0xffe2b0, 1.2], [CANOPY, 0xffe9c4, 0.35]]) if (CMATS[hex]) { CMATS[hex].emissive.setHex(c); CMATS[hex].emissiveIntensity = on ? k : 0; }
+    for (const [hex, c, k] of NIGHT.emis) if (CMATS[hex]) { CMATS[hex].emissive.setHex(c); CMATS[hex].emissiveIntensity = on ? k : 0; }
+    if (NIGHT.poolMesh) { NIGHT.poolMesh.visible = on; NIGHT.poolMesh.material.opacity = 1; }
     for (const m of NIGHT.glow) { m.emissive.setHex(0xff3030); m.emissiveMap = m.map; m.emissiveIntensity = on ? 1.4 : 0; m.needsUpdate = true; }
     applyScheme();
   }
@@ -5808,7 +6417,7 @@ let ENV = 'fog';
   const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
   const cMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false });
   const cq = new THREE.Mesh(quadGeo, cMat); cq.frustumCulled = false; cScene.add(cq);
-  // drawn into the main view right after the sky dome and stars, before anything else (or over everything when you fly up into them)
+  // drawn into the main view right after the sky dome and stars, before anything else (or over everything when the seaplane flies up into them)
   const comp = new THREE.Mesh(quadGeo, new THREE.ShaderMaterial({ uniforms: { uTex: { value: rt.texture } }, vertexShader: VS,
     fragmentShader: 'uniform sampler2D uTex; varying vec2 vUv; void main() { gl_FragColor = texture2D(uTex, vUv); }',
     depthTest: false, depthWrite: false, transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
@@ -5869,7 +6478,7 @@ let ENV = 'fog';
     if (!(d && d.frames.length > 1)) { cov0 = [P.L, P.M, P.H]; if (Math.abs(P.L - (frame.cL ?? -1)) + Math.abs(P.M - (frame.cM ?? -1)) + Math.abs(P.H - (frame.cH ?? -1)) > 0.004 || frame.A !== -2) {
         fillConst(covA, P.L, P.M, P.H); fillConst(covB, P.L, P.M, P.H); frame.cL = P.L; frame.cM = P.M; frame.cH = P.H; frame.A = -2; } }
     U.uCovMax.value.set(d && d.frames.length > 1 ? P.L : P.L, P.M, P.H);
-    // keep the cloud base above a climbing seaplane? no: fly into them, and they are drawn over everything once you are near the base
+    // clouds are drawn over everything once the camera is near the cloud base
     U.uLB.value = P.base; U.uLT.value = P.base + P.thick; U.uStrat.value = P.strat; U.uDark.value = P.dark; U.uDens.value = P.dens;
     U.uMZ.value = Math.max(P.base + P.thick + 1500, 13000); U.uHZ.value = 31000; U.uPatch.value = d ? 0.25 : 0.35;
     for (let i = 0; i < 3; i++) { const o = U.uOff.value[i]; o.x -= wind[i][0] * dt; o.y -= wind[i][1] * dt; o.z += dt * (i === 0 ? 2.2 : 0.00002); }
@@ -5884,7 +6493,7 @@ let ENV = 'fog';
     const W = window.WXCUR || { f: 0, r: 0 }, insp = ui('inspect').checked;
     U.uHaze.value = ENV === 'night' || LIGHTK > 0.9 ? 90000 : Math.max(45000, scene.fog.far * 3);
     U.uFogA.value = insp ? 0 : W.f * 1.15 + W.r * P.base / 5200;
-    // flying up near the base: draw them over the scene, starting past your own aircraft
+    // flying up near the base: draw them over the scene, starting past the player's aircraft
     const cz = camera.position.z, over = cz > P.base - 150; comp.material.transparent = over; comp.renderOrder = over ? 60 : -8;
     U.uSkip.value = over && typeof player === 'function' && player() ? camera.position.distanceTo(player().g.position) + 40 : 0;
     // overhead cover dims the sunlight down here
@@ -6053,8 +6662,8 @@ setEnv(ui('env').value);
     try { const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=40.74&longitude=-73.96&current=weather_code,precipitation,wind_speed_10m,wind_direction_10m,visibility&daily=sunrise,sunset&timezone=America%2FNew_York&timeformat=unixtime&forecast_days=1');
       const j = await r.json(); const c = j.current;
       out.wx = wxOf(c.weather_code, c.visibility ?? 99999, c.wind_speed_10m, c.precipitation); out.windDir = c.wind_direction_10m; out.wind = c.wind_speed_10m;
-      out.rise = j.daily.sunrise[0] * 1000; out.set = j.daily.sunset[0] * 1000; } catch (e) { out.err1 = true; }   // absolute times (NYC's day), so the user's own time zone doesn't matter
-    try { const d = new Date(Date.now() - 86400000), ymd = d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0');   // in GMT from yesterday, whatever the user's time zone
+      out.rise = j.daily.sunrise[0] * 1000; out.set = j.daily.sunset[0] * 1000; } catch (e) { out.err1 = true; }   // absolute times (NYC's day), independent of the browser's time zone
+    try { const d = new Date(Date.now() - 86400000), ymd = d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0');   // in GMT from yesterday, independent of the browser's time zone
       const r = await fetch(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=8518750&begin_date=${ymd}&range=72&datum=MSL&units=english&time_zone=gmt&interval=6&format=json&application=ferry_sim`);
       const j = await r.json(); out.tides = j.predictions.map(p => [Date.parse(p.t.replace(' ', 'T') + ':00Z'), +p.v]); } catch (e) { out.err2 = true; }
     // clouds on a grid around the river (49 points, so every 30 minutes rather than every 15)
@@ -6093,15 +6702,11 @@ setEnv(ui('env').value);
   ui('live').addEventListener('change', () => setLive(ui('live').checked));
 }
 
-// ================================================================ July 4th (Actions): a fireworks show on the river. The sky clears and the sun goes down; tugs
-// come down from north of the Queensboro pushing fireworks barges on the hip (lashed alongside the stern quarter) to their spots:
-// four off Midtown, three just above the Williamsburg Bridge, one as far below it as the river goes. NYPD boats with flashing lights
-// clear the river, police, fire and ambulance lights close the waterfront streets, crowds fill both shores. Once all is set the show
-// runs about four and a half minutes: an opening barrage, a long middle that settles into repeated themes, a short lull and an
-// over-the-top finale, with smoke building into a low glowing ceiling. Then the tugs make up again, the police switch off and leave,
-// traffic comes back, and the barges are taken back up river and away. Only one show at a time; pressing the button again calls it
-// off (barges and tugs just head off and leave). A destructive action during the show (mass destruction, lasers, a tidal wave
-// reaching them) sinks the show's vessels outright and ends it.
+// ================================================================ July 4th (Actions button): fireworks show
+// Sequence: sky to night; tugs push barges on the hip to 8 stations (4 off Midtown, 3 above the Williamsburg Bridge, 1 below it);
+// NYPD boats clear the river; street closures and crowds; ~4.5 min show (opening, themes, lull, finale) with smoke ceiling;
+// then tugs make up, police leave, traffic resumes, barges leave north. One show at a time; the button again cancels.
+// Destructive actions (mass destruction, lasers, a tidal wave reaching them) sink the show's vessels and end it.
 { const R = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], cl01 = v => Math.max(0, Math.min(1, v));
   const J = window.J4 = { on: false, quiet: false, phase: null, units: [], cops: [], loose: [], T: 0 }; window.J4S = [];
   const btn = ui('j4Btn'), setBtn = () => { btn.textContent = !J.on ? '🎆 July 4th' : J.phase === 'cancel' || J.phase === 'cleanup' ? '🎆 Clearing the river…' : '✖ Call off July 4th'; btn.disabled = J.on && (J.phase === 'cancel' || J.phase === 'cleanup'); };
@@ -6140,7 +6745,7 @@ setEnv(ui('env').value);
   // x, y, psi: where its course puts it; it is drawn (and collides) there plus whatever a knock has moved it by (ox, oy, opsi)
   function place(o, x, y, psi) { o.x = x; o.y = y; o.psi = psi; const ax = x + o.ox, ay = y + o.oy, w = eta(ax, ay, t); o.z += (w - o.z) * 0.2;
     o.g.position.set(ax, ay, o.z - (o.sinkZ || 0)); o.g.rotation.set((o.sinkZ || 0) * 0.01 + Math.max(-0.25, Math.min(0.25, o.hk)), 0, psi + o.opsi); o.g.updateMatrixWorld(); }
-  // knocks: the bumps from your boat (and the gentle nudges from the NPC ferries) move it off its course like any other hull; once the
+  // knocks: the bumps from the player's boat (and the gentle nudges from the NPC ferries) move it off its course like any other hull; once the
   // knock has died away it works its way back. Pushed too far (or turned too far) it gives up its course and carries on as ordinary traffic.
   function knock(o, dt) { const m = o.mass;
     o.ox += o.bx; o.oy += o.by; o.bx = o.by = 0; o.ovx += o.bvx * m; o.ovy += o.bvy * m; o.ovyaw += o.bvyaw * m; o.hk = o.hk * Math.exp(-dt * 1.5) + o.bvroll * m; o.bvx = o.bvy = o.bvyaw = o.bvroll = 0;
@@ -6148,6 +6753,8 @@ setEnv(ui('env').value);
     const r = Math.hypot(o.ox, o.oy); if (r > 1e-3 && Math.hypot(o.ovx, o.ovy) < 2) { const k = Math.min(r, (o.kind === 'barge' ? 2 : 4) * dt) / r; o.ox -= o.ox * k; o.oy -= o.oy * k; }
     if (Math.abs(o.ovyaw) < 0.02) o.opsi -= Math.sign(o.opsi) * Math.min(Math.abs(o.opsi), 0.04 * dt); }
   const offCourse = o => Math.hypot(o.ox, o.oy) > (o.kind === 'cop' ? 200 : 150) || Math.abs(o.opsi) > 0.9;
+  // the playable fireworks barge: built as a show barge, then made an ordinary loose barge (it drifts, burns, cooks off and sinks like one)
+  window.newFwBarge = (x, y, psi) => { const o = vessel('barge'); place(o, x, y, psi); const b = loose(o); if (b) { b.playerFw = true; b.dir = 1; } return b; };
   const LASHED = { in: 1, out: 1, leave: 1 };
   // off its course for good: it becomes an ordinary boat (a loose barge drifts; the tug and the police boat go about their business)
   function loose(o) { const i = J4S.indexOf(o); if (i < 0) return null; J4S.splice(i, 1);
@@ -6211,7 +6818,7 @@ setEnv(ui('env').value);
     else if (st === 'crossette') { for (let i = 0; i < 18; i++) { const d = sphere(), v = R0 * 1.1; star(x, y, z, d[0] * v, d[1] * v, d[2] * v, cs[i % cs.length], 0.75, 8 * big, 4 | 1, 1.2, 10); } }
     else if (st === 'crackle') { for (let i = 0; i < Math.round(110 * big); i++) { const d = sphere(), v = R0 * 1.5 * R(0.6, 1); star(x, y, z, d[0] * v, d[1] * v, d[2] * v, COL.gold, R(0.9, 1.4), 4 * big, 8, 1.8, 16); } }
     else if (st === 'salute') { star(x, y, z, 0, 0, 0, COL.white, 0.18, 120 * big, 0, 0, 0); for (let i = 0; i < 60; i++) { const d = sphere(), v = R(80, 220); star(x, y, z, d[0] * v, d[1] * v, d[2] * v, COL.white, R(0.15, 0.4), 4, 0, 3, 0); } flash(['white'], 1.4); return; }
-    star(x, y, z, 0, 0, 0, cs[0], 0.25, 60 * big, 0, 0, 0);                         // the bright moment of the break
+    star(x, y, z, 0, 0, 0, cs[0], 0.25, 60 * big, 0, 0, 0);                         // break flash
     flash(pal, 0.55 * big); }
   // a shell from a barge: it climbs on a faint trail and breaks at the top; mines and comets go off low straight from the deck
   const STY = ['peony', 'chrys', 'twocolor', 'willow', 'ring', 'palm', 'crossette', 'crackle', 'strobe'];
@@ -6240,11 +6847,17 @@ setEnv(ui('env').value);
   // the barges that fire: those on their spots, and any knocked loose that are still on the map and afloat (not burning out)
   const onMap = b => { const s = riverS(b.x, b.y); return s > -5000 && s < S_SOUTH + 5500; };   // the traced river, the farthest barge station included
   const shooters = () => [...J.units.filter(u => u.barge).map(u => u.barge), ...J.loose.filter(b => TRAF.includes(b) && !b.sinkStart && !b.cooked && b.air === undefined && onMap(b))];
-  // a loose barge that catches fire: everything it carries goes off, every which way, while it burns and sinks
+  // a loose barge that catches fire: all its shells fire in random directions while it burns and sinks
   function cookShell(b) { const P = b.g.position, ps = b.g.rotation.z, ox = R(-90, 90), oy = R(-22, 22), x = P.x + Math.cos(ps) * ox - Math.sin(ps) * oy, y = P.y + Math.sin(ps) * ox + Math.cos(ps) * oy, z = Math.max(2, P.z + 6), pal = pick(PALS);
     if (Math.random() < 0.25) { mineAt(x, y, z, pal); return; }
     const H = R(60, 650), vz = Math.sqrt(2 * 32 * H), a = R(0, 6.283), vh = vz * Math.tan(R(0, 0.95)) * 0.6;
     FW.shells.push({ x, y, z, vx: Math.cos(a) * vh, vy: Math.sin(a) * vh, vz, st: Math.random() < 0.15 ? 'salute' : pick(STY), pal, big: R(0.6, 1.1) }); star(x, y, z + 2, 0, 0, 0, COL.orange, 0.2, 22, 0, 0, 0); FW.fired++; if (Math.random() < 0.3) flash(['orange'], 0.3); }
+  // the fireworks tug's fire control: everything on the barge goes up at once; boats in range take minor damage
+  window.fwVolley = b => { if (!FW.built) fwBuild();
+    for (let k = 0; k < 64; k++) shell(b, Math.random() < 0.08 ? 'salute' : pick(STY), pick(PALS), R(0.7, 1.25), R(260, 860));
+    for (let k = 0; k < 10; k++) { const P = b.g.position, ox = R(-90, 90), c = Math.cos(b.psi), sn = Math.sin(b.psi); mineAt(P.x + c * ox, P.y + sn * ox, 8, pick(PALS)); }
+    flash(['white'], 1.2);
+    for (const o of [...TRAF, ...NPCS, ...J4S]) { if (o === b || o.sinkStart) continue; const ox = o.x ?? o.g.position.x, oy = o.y ?? o.g.position.y; if (Math.hypot(ox - b.x, oy - b.y) < 170 + (o.L || 60) / 2) window.addDmg && addDmg(o, 2.5); } };
   function cookStep(dt) { for (const b of [...J.loose]) { if (!TRAF.includes(b)) { J.loose.splice(J.loose.indexOf(b), 1); continue; }
       if (!b.cooked && b.disabled && window.burnOf && burnOf(b) > 0.2) { b.cooked = { T: 0, n: 0, N: 140 }; b.sinkAt = Math.min(b.sinkAt, t + 8); if (!FW.built) fwBuild(); note('A fireworks barge is on fire'); }
       const C = b.cooked; if (!C || C.n >= C.N) continue; C.T += dt; const want = Math.min(C.N, Math.floor(C.N * Math.min(1, C.T / 22)) + 6); while (C.n < want) { C.n++; cookShell(b); } } }
@@ -6254,7 +6867,7 @@ setEnv(ui('env').value);
     let rate;
     if (T < 32) rate = 9;                                                                   // opening barrage
     else if (T < 195) rate = 4.5 - 2 * (T - 32) / 163;                                      // settles into repeated themes
-    else if (T < 205) rate = 0.6;                                                           // a breath
+    else if (T < 205) rate = 0.6;                                                           // lull
     else if (T < 262) rate = 6 + 20 * ((T - 205) / 57) ** 2;                                // the finale builds
     else if (T < 266) rate = 60;                                                            // everything at once
     else rate = 0;
@@ -6270,7 +6883,7 @@ setEnv(ui('env').value);
   const envU = (e, side) => e === 'night' ? 0.2 : e === 'golden' ? (side === 'e' ? 0.415 : 0.915) : 0.62;
   function nowU() { if (window.LIVE_U !== undefined) return LIVE_U; if (ui('live').checked && window.liveDayU) { const v = liveDayU(); if (v !== undefined) return v; }
     if (ui('env').disabled && window.CLOCK_U !== undefined) return CLOCK_U; return envU(ui('env').value, ui('sunSide').value); }
-  // on toward night: a morning runs on through the day, the day goes straight to dusk (it looks the same all day), dusk fades to night;
+  // on toward night: a morning runs on through the day, the day goes straight to dusk dusk fades to night;
   // a night just stays night
   function skyU(dt, fast) { let u = J.su;
     if (u >= 0.5 && u < 0.83) u = 0.83;
