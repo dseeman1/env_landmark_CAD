@@ -2508,7 +2508,7 @@ function planeColliders() {          // everything solid that stays put (moving 
   for (const o of slots) mark(o.g); for (const o of TRAF) mark(o.g); for (const o of NPCS) mark(o.g); for (const o of HELIS) mark(o.g); for (const o of window.PLANES || []) mark(o.g);
   COLL = { inst: [], list: [] };
   scene.updateMatrixWorld();
-  scene.traverse(o => { if (!o.isMesh || skip.has(o) || o === water || o === flat || !o.visible && !o.isInstancedMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material;
+  scene.traverse(o => { if (!o.isMesh || skip.has(o) || o === water || o === flat || o.material === flatMat || !o.visible && !o.isInstancedMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material;
     if (!m || m.transparent || m.blending !== THREE.NormalBlending || o.renderOrder < 0 || m.isShaderMaterial) return;
     if (o.isInstancedMesh) { if (o.userData.tile) COLL.list.push({ o, c: o.userData.tile.c, r: o.userData.tile.r }); else COLL.inst.push(o); return; }
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); _sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); if (_sph.radius > 6000) { COLL.inst.push(o); return; }   // big pieces (the land) are always tested
@@ -5960,7 +5960,7 @@ const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + ' ft' : (d / 6076).toF
     for (const [hex, c, kk] of NIGHT.emis) if (CMATS[hex]) { CMATS[hex].emissive.setHex(c); CMATS[hex].emissiveIntensity = kk * k; }
     if (NIGHT.poolMesh) { NIGHT.poolMesh.visible = vis; NIGHT.poolMesh.material.opacity = Math.min(1, k * 1.2); }
     for (const m of NIGHT.glow) { m.emissive.setHex(0xff3030); if (m.emissiveMap !== m.map) { m.emissiveMap = m.map; m.needsUpdate = true; } m.emissiveIntensity = 1.4 * k; }
-    const off = k > 0.55; if (off !== fogOff) { fogOff = off; scene.traverse(o => { if (o === water || o === flat || !o.material) return;
+    const off = k > 0.55; if (off !== fogOff) { fogOff = off; scene.traverse(o => { if (o === water || o === flat || o.material === flatMat || !o.material) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!saved.has(m)) saved.set(m, m.fog); const want = off ? false : saved.get(m); if (m.fog !== want) { m.fog = want; m.needsUpdate = true; } } }); }
   };
   function setNight(on) {
@@ -5985,7 +5985,7 @@ const fmtDist = d => d < 1000 ? Math.round(d / 10) * 10 + ' ft' : (d / 6076).toF
     if (NIGHT.cars) NIGHT.cars.forEach(c => c.visible = on);
     NIGHT.u.value = on ? 1 : 0; P1.visible = P2.visible = on;
     hemi.intensity = on ? 0.16 : 0.75; hemi.color.setHex(on ? 0x8ea4cc : 0xffffff); sun.intensity = on ? 0.12 : 0.75; sun.color.setHex(on ? 0xa9bde0 : 0xffffff);
-    scene.traverse(o => { if (o === water || o === flat || !o.material) return;
+    scene.traverse(o => { if (o === water || o === flat || o.material === flatMat || !o.material) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         if (on) { if (!saved.has(m)) saved.set(m, m.fog); if (m.fog) { m.fog = false; m.needsUpdate = true; } }
         else if (saved.has(m) && m.fog !== saved.get(m)) { m.fog = saved.get(m); m.needsUpdate = true; } } });
@@ -6804,7 +6804,7 @@ setEnv(ui('env').value);
   const COL = {}; for (const k in HEX) { const c = new THREE.Color(HEX[k]); COL[k] = [c.r, c.g, c.b]; }
   const PALS = [['red', 'white', 'blue'], ['gold'], ['green', 'gold'], ['purple', 'pink'], ['cyan', 'blue'], ['red', 'gold'], ['silver'], ['orange', 'purple'], ['lime', 'pink'], ['white', 'blue'], ['red'], ['blue'], ['green'], ['gold', 'white']];
   const sphere = () => { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = Math.sqrt(1 - u * u); return [r * Math.cos(a), r * Math.sin(a), u]; };
-  function flash(cols, k) { FW.flash += k; const c = COL[cols[0]]; FW.fr += c[0] * k; FW.fg += c[1] * k; FW.fb += c[2] * k; }
+  function flash(cols, k) { if (!J.on) return; FW.flash += k; const c = COL[cols[0]]; FW.fr += c[0] * k; FW.fg += c[1] * k; FW.fb += c[2] * k; }
   // a burst at (x, y, z) in one of several styles, sized by 'big' (about 0.6 to 1.4)
   function burst(st, x, y, z, pal, big) { const cs = pal.map(k => COL[k]), R0 = 300 * big;
     if (st === 'peony' || st === 'chrys' || st === 'twocolor' || st === 'strobe') { const n = Math.round(130 * big), k = 1.7;
@@ -7033,7 +7033,7 @@ setEnv(ui('env').value);
     if (FW.built) { const sz = new THREE.Vector2(); renderer.getDrawingBufferSize(sz); fwMat.uniforms.uScale.value = sz.y / (2 * Math.tan(camera.fov * Math.PI / 360)); }
     FW.flash *= 0.86; FW.fr *= 0.86; FW.fg *= 0.86; FW.fb *= 0.86; const f = Math.min(1.5, FW.flash), k = FW.flash > 1e-3 ? 1 / FW.flash : 0;
     window.FWFLASH = f > 0.01 ? new THREE.Color(FW.fr * k * f * 0.35, FW.fg * k * f * 0.35, FW.fb * k * f * 0.35) : null;
-    if (window.FWFLASH) { hemi.intensity += f * 0.12; WU.uSky.value.r += FWFLASH.r * 0.6; WU.uSky.value.g += FWFLASH.g * 0.6; WU.uSky.value.b += FWFLASH.b * 0.6; }
+    if (window.FWFLASH && J.on) { hemi.intensity += f * 0.12; WU.uSky.value.r += FWFLASH.r * 0.6; WU.uSky.value.g += FWFLASH.g * 0.6; WU.uSky.value.b += FWFLASH.b * 0.6; }
     if (crowd && crowd.visible) { const b = 0.22 + f * 0.6; crowd.material.color.setRGB(b + (window.FWFLASH ? FWFLASH.r : 0), b + (window.FWFLASH ? FWFLASH.g : 0), b + (window.FWFLASH ? FWFLASH.b : 0)); } };
   window._j4 = { start, cancel, J, FW };
 }
