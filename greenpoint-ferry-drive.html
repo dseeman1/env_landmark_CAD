@@ -1318,6 +1318,7 @@ controls.maxDistance = 500;                 // farther out the boat would disapp
 function resetView() { camera.position.set(-99, -244, 119); controls.target.set(-35, 107, 0); controls.update(); }
 resetView();
 const hemi = new THREE.HemisphereLight(0xffffff, 0x555555, 0.75); scene.add(hemi);
+const fwLight = new THREE.HemisphereLight(0xffffff, 0x000000, 0); scene.add(fwLight);   // firework flashes during the July 4th show; set outright each frame
 // ---- night mode helpers: lit windows drawn by a shader on building faces, glow points for lamps and bridge lights
 const NIGHT = { u: { value: 0 }, glow: [], lamps: [], bridge: [], fdr: [], refl: [], wmats: {}, pools: [], poolZones: [], emis: [] };   // pools: [x, y, z, r] light on the ground; emis: [hex, glow color, strength]
 function windowize(m) {                // windows on vertical faces from world position: floors every 11 ft, bays every 9 ft, some lit
@@ -7023,7 +7024,7 @@ setEnv(ui('env').value);
     else if (J.on && ph !== 'cancel') sky(dt);
     fwStep(dt); };
   // ---- every frame: flashing police lights, barge work lights, the glow of the bursts on the city, the water, the smoke and the crowds
-  window.j4FX = () => { if (!J.on && !FW.flash && !FW.act.length && !J.loose.length && !(FW.applied && FW.applied.h)) return; const tt = performance.now() / 1000, night = NIGHT.u.value > 0.3;
+  window.j4FX = () => { if (!J.on && !FW.flash && !FW.act.length && !J.loose.length && !fwLight.intensity) return; const tt = performance.now() / 1000, night = NIGHT.u.value > 0.3;
     for (const c of J.cops) c.bar.forEach((sp, i) => { sp.visible = c.lightsOn; if (c.lightsOn) { const ph2 = (tt * 2.4 + i * 0.5) % 1; sp.material.opacity = (i < 2 ? ph2 < 0.3 : (ph2 > 0.5 && ph2 < 0.75)) ? 1 : 0.05; } });
     for (const u of J.units) if (u.barge) for (const sp of u.barge.lights) sp.visible = night;
     for (const b of J.loose) for (const sp of b.wlights || []) sp.visible = night && !b.sinkStart;
@@ -7033,12 +7034,7 @@ setEnv(ui('env').value);
     if (FW.built) { const sz = new THREE.Vector2(); renderer.getDrawingBufferSize(sz); fwMat.uniforms.uScale.value = sz.y / (2 * Math.tan(camera.fov * Math.PI / 360)); }
     FW.flash *= 0.86; FW.fr *= 0.86; FW.fg *= 0.86; FW.fb *= 0.86; const f = Math.min(1.5, FW.flash), k = FW.flash > 1e-3 ? 1 / FW.flash : 0;
     window.FWFLASH = f > 0.01 ? new THREE.Color(FW.fr * k * f * 0.35, FW.fg * k * f * 0.35, FW.fb * k * f * 0.35) : null;
-    { const P = FW.applied || (FW.applied = { h: 0, r: 0, g: 0, b: 0 });
-      if (hemi.intensity === P.hAfter) hemi.intensity -= P.h;
-      if (WU.uSky.value.r === P.rAfter) { WU.uSky.value.r -= P.r; WU.uSky.value.g -= P.g; WU.uSky.value.b -= P.b; } P.h = P.r = P.g = P.b = 0;
-      if (window.FWFLASH && J.on) { P.h = f * 0.12; P.r = FWFLASH.r * 0.6; P.g = FWFLASH.g * 0.6; P.b = FWFLASH.b * 0.6;
-        hemi.intensity += P.h; WU.uSky.value.r += P.r; WU.uSky.value.g += P.g; WU.uSky.value.b += P.b; }
-      P.hAfter = hemi.intensity; P.rAfter = WU.uSky.value.r; }
+    fwLight.intensity = window.FWFLASH && J.on ? f * 0.12 : 0; if (window.FWFLASH) fwLight.color.setRGB(FW.fr * k, FW.fg * k, FW.fb * k);
     if (crowd && crowd.visible) { const b = 0.22 + f * 0.6; crowd.material.color.setRGB(b + (window.FWFLASH ? FWFLASH.r : 0), b + (window.FWFLASH ? FWFLASH.g : 0), b + (window.FWFLASH ? FWFLASH.b : 0)); } };
   window._j4 = { start, cancel, J, FW };
 }
