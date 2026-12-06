@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
+<title>Inanis</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body {
+    height:100%; width:100%; overflow:hidden;
+    background:#ffffff;
+    touch-action:none; overscroll-behavior:none;
+    -webkit-user-select:none; user-select:none;
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #stage {
+    position:fixed;
+    top:calc(92px + env(safe-area-inset-top));
+    bottom:calc(62px + env(safe-area-inset-bottom));
+    left:10px; right:10px;
+    overflow:hidden;
+    border-radius:4px;
+    background:#fff;
+    border:1px solid #e4e2de;
+  }
+
+  /* chrome */
+  .bar {
+    position:fixed; left:0; right:0; z-index:20;
+    background:#fbfaf8;
+    display:flex; align-items:center;
+    pointer-events:none;
+  }
+  #titlebar {
+    top:0; height:calc(38px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) 0 0;
+    background:#f6f4f1;
+    border-bottom:1px solid #e9e7e3;
+    justify-content:center;
+    z-index:22;
+  }
+  #titlebar span {
+    font-size:14px; font-weight:600;
+    letter-spacing:.3em; text-transform:uppercase;
+    color:#9b968e;
+  }
+  #top {
+    top:calc(38px + env(safe-area-inset-top));
+    height:54px;
+    padding:0 14px;
+    border-bottom:1px solid #e4e2de;
+    gap:10px;
+  }
+  #bottom {
+    bottom:0; height:calc(62px + env(safe-area-inset-bottom));
+    padding:0 26px env(safe-area-inset-bottom);
+    border-top:1px solid #e4e2de;
+    justify-content:space-between;
+  }
+  .blk { background:#dedbd6; border-radius:2px; }
+  .title { width:92px; height:9px; }
+  .sub   { width:46px; height:7px; background:#e8e6e2; }
+  .sq    { width:22px; height:22px; border-radius:3px; background:#e4e1dc; }
+  .tab   { width:24px; height:24px; border-radius:3px; background:#e0ddd8; }
+  .tab.on{ background:#c7c3bd; }
+  .spacer { flex:1; }
+
+  /* notification */
+  #notif {
+    position:fixed; z-index:30;
+    top:calc(51px + env(safe-area-inset-top));
+    right:40px;
+    width:9px; height:9px; border-radius:50%;
+    background:#e23b2e;
+    opacity:0; transform:scale(.4);
+    transition:opacity .28s ease, transform .28s ease;
+    pointer-events:none;
+  }
+  #notif.show { opacity:1; transform:scale(1); animation:ping 1.15s ease-in-out infinite; }
+  @keyframes ping {
+    0%,100% { box-shadow:0 0 0 0 rgba(226,59,46,.42); }
+    70%     { box-shadow:0 0 0 7px rgba(226,59,46,0); }
+  }
+  .card {
+    position:absolute; inset:0;
+    will-change:transform, opacity;
+  }
+  /* loading screen */
+  #loader {
+    position:fixed; inset:0; background:#ffffff;
+    display:flex; align-items:center; justify-content:center;
+    flex-direction:column; gap:28px; z-index:50;
+    transition:opacity .5s ease;
+  }
+  #loader.gone { opacity:0; pointer-events:none; }
+  .pulse {
+    width:34px; height:34px; border-radius:50%;
+    background:#c9c6c0;
+    animation:breathe 1.6s ease-in-out infinite;
+  }
+  @keyframes breathe {
+    0%,100% { transform:scale(.72); opacity:.35; }
+    50%     { transform:scale(1);   opacity:.85; }
+  }
+  .hint {
+    font-size:12px; letter-spacing:.22em; text-transform:uppercase;
+    color:#b9b5ae; font-weight:500;
+    animation:fade 2.4s ease-in-out infinite;
+  }
+  @keyframes fade { 0%,100%{opacity:.3} 50%{opacity:.9} }
+</style>
+</head>
+<body>
+<div id="titlebar" class="bar"><span>Inanis</span></div>
+<div id="top" class="bar">
+  <div class="sq"></div>
+  <div>
+    <div class="blk title"></div>
+    <div class="blk sub" style="margin-top:6px"></div>
+  </div>
+  <div class="spacer"></div>
+  <div class="sq"></div>
+  <div class="sq"></div>
+</div>
+<div id="notif"></div>
+<div id="stage"></div>
+<div id="bottom" class="bar">
+  <div class="tab on"></div>
+  <div class="tab"></div>
+  <div class="tab"></div>
+  <div class="tab"></div>
+</div>
+<div id="loader">
+  <div class="pulse"></div>
+  <div class="hint">refresh</div>
+</div>
+
+<script>
+(function () {
+  var stage  = document.getElementById('stage');
+  var loader = document.getElementById('loader');
+  var started = false;
+  var busy = false;
+  var current = null;
+  var last = -1;
+
+  // desaturated CMYK-leaning palette, nothing neon, nothing teal-on-gray
+  var COLORS = [
+    '#a8b4c0', '#9fb0ad', '#b6ada0', '#c0a9ac',
+    '#aaa4b8', '#b8b49c', '#9eaab6', '#c2b4a6',
+    '#a4b2a8', '#b0a6b2', '#bdb8ae', '#99a6a8',
+    '#c4b2b0', '#a6aab4', '#b4bba9', '#ab9f9a',
+    '#8f9ca6', '#bfb6c0', '#aeb8b2', '#c6bdb2'
+  ];
+
+  // rare loud ones
+  var BRIGHTS = [
+    '#ff4f3a', '#ffd400', '#00d5c4', '#ff2f8e',
+    '#36ff6a', '#ff8a00', '#2f6bff', '#d400ff'
+  ];
+  var sinceBright = 0;
+  var sinceSplit = 0;
+
+  function twoTone() {
+    var a = COLORS[Math.floor(Math.random() * COLORS.length)];
+    var b;
+    do { b = COLORS[Math.floor(Math.random() * COLORS.length)]; } while (b === a);
+    // one in four two-tones gets a loud half
+    if (Math.random() < 0.25) b = BRIGHTS[Math.floor(Math.random() * BRIGHTS.length)];
+
+    var angles = [0, 90, 180, 270, 45, 135];
+    var deg = angles[Math.floor(Math.random() * angles.length)];
+    var at = (38 + Math.random() * 24).toFixed(1) + '%';
+    return 'linear-gradient(' + deg + 'deg, ' + a + ' 0 ' + at + ', ' + b + ' ' + at + ' 100%)';
+  }
+
+  function pick() {
+    sinceBright++;
+    sinceSplit++;
+    // two-tone, roughly 1 in 11, guaranteed by 22
+    if (sinceSplit > 22 || (sinceSplit > 4 && Math.random() < 0.09)) {
+      sinceSplit = 0;
+      last = -1;
+      return twoTone();
+    }
+    // roughly 1 in 11, guaranteed by 22
+    if (sinceBright > 22 || (sinceBright > 4 && Math.random() < 0.09)) {
+      sinceBright = 0;
+      return BRIGHTS[Math.floor(Math.random() * BRIGHTS.length)];
+    }
+    var i;
+    do { i = Math.floor(Math.random() * COLORS.length); } while (i === last);
+    last = i;
+    return COLORS[i];
+  }
+
+  function makeCard(color) {
+    var el = document.createElement('div');
+    el.className = 'card';
+    el.style.background = color;
+    return el;
+  }
+
+  // first card is white, already the body background
+  function begin() {
+    if (started) return;
+    started = true;
+    loader.classList.add('gone');
+    current = makeCard('#ffffff');
+    stage.appendChild(current);
+  }
+
+  // each transition describes a start state for the incoming card,
+  // an end state for the outgoing one, and which card sits on top
+  var EASE_OUT  = 'cubic-bezier(.22,.61,.36,1)';
+  var EASE_SOFT = 'cubic-bezier(.4,0,.2,1)';
+  var EASE_BACK = 'cubic-bezier(.34,1.3,.64,1)';
+
+  var TRANSITIONS = [
+    // classic push, outgoing drifts along behind
+    function (d) { return {
+      dur:420, ease:EASE_OUT,
+      inStart:{ t:'translate3d(' + (d*100) + '%,0,0)' },
+      outEnd:{ t:'translate3d(' + (d*-22) + '%,0,0)', o:0 }
+    }; },
+    // hard shove, outgoing fully leaves
+    function (d) { return {
+      dur:380, ease:EASE_OUT,
+      inStart:{ t:'translate3d(' + (d*100) + '%,0,0)' },
+      outEnd:{ t:'translate3d(' + (d*-100) + '%,0,0)' }
+    }; },
+    // outgoing flies off over the top, revealing a card already seated
+    function (d) { return {
+      dur:430, ease:EASE_OUT, outOnTop:true,
+      inStart:{ t:'scale(1.06)', o:1 },
+      outEnd:{ t:'translate3d(' + (d*-110) + '%,0,0) rotate(' + (d*-7) + 'deg)', o:0 }
+    }; },
+    // vertical, like a feed jump
+    function (d) { return {
+      dur:440, ease:EASE_SOFT,
+      inStart:{ t:'translate3d(0,' + (d>0?100:-100) + '%,0)' },
+      outEnd:{ t:'translate3d(0,' + (d>0?-24:24) + '%,0)', o:0 }
+    }; },
+    // plain crossfade
+    function () { return {
+      dur:500, ease:EASE_SOFT,
+      inStart:{ o:0 },
+      outEnd:{ o:0 }
+    }; },
+    // scale up out of nothing
+    function () { return {
+      dur:460, ease:EASE_BACK,
+      inStart:{ t:'scale(.82)', o:0 },
+      outEnd:{ t:'scale(1.08)', o:0 }
+    }; },
+    // iris: incoming grows from a circle in the middle
+    function () { return {
+      dur:520, ease:EASE_SOFT, clip:true,
+      inStart:{ c:'circle(0% at 50% 50%)' },
+      inEnd:{ c:'circle(130% at 50% 50%)' },
+      outEnd:{}
+    }; },
+    // wipe in from one edge, no movement of the colour itself
+    function (d) { return {
+      dur:460, ease:EASE_SOFT, clip:true,
+      inStart:{ c: d > 0 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' },
+      inEnd:{ c:'inset(0 0 0 0)' },
+      outEnd:{}
+    }; },
+    // slow drift, noticeably lazier than the rest
+    function (d) { return {
+      dur:760, ease:'cubic-bezier(.16,.84,.26,1)',
+      inStart:{ t:'translate3d(' + (d*60) + '%,0,0)', o:0 },
+      outEnd:{ t:'translate3d(' + (d*-10) + '%,0,0)', o:0 }
+    }; },
+    // quick snap, barely an animation at all
+    function (d) { return {
+      dur:170, ease:'linear',
+      inStart:{ t:'translate3d(' + (d*24) + '%,0,0)', o:0 },
+      outEnd:{ o:0 }
+    }; }
+  ];
+
+  var lastT = -1;
+  function pickTransition() {
+    var i;
+    do { i = Math.floor(Math.random() * TRANSITIONS.length); } while (i === lastT);
+    lastT = i;
+    return TRANSITIONS[i];
+  }
+
+  function apply(el, s) {
+    if (!s) return;
+    if (s.t !== undefined) el.style.transform = s.t;
+    if (s.o !== undefined) el.style.opacity = s.o;
+    if (s.c !== undefined) { el.style.clipPath = s.c; el.style.webkitClipPath = s.c; }
+  }
+
+  function next(dir) {
+    if (busy) return;
+    if (!started) { begin(); return; }
+    busy = true;
+
+    var spec = pickTransition()(dir);
+    var incoming = makeCard(pick());
+    var outgoing = current;
+
+    apply(incoming, spec.inStart);
+    stage.appendChild(incoming);
+    if (spec.outOnTop && outgoing) {
+      outgoing.style.zIndex = '2';
+      incoming.style.zIndex = '1';
+    }
+    current = incoming;
+
+    void incoming.offsetWidth;
+
+    var tr = 'transform ' + spec.dur + 'ms ' + spec.ease +
+             ', opacity ' + spec.dur + 'ms ' + spec.ease +
+             ', clip-path ' + spec.dur + 'ms ' + spec.ease +
+             ', -webkit-clip-path ' + spec.dur + 'ms ' + spec.ease;
+
+    incoming.style.transition = tr;
+    apply(incoming, spec.inEnd || { t:'translate3d(0,0,0)', o:1 });
+    if (!spec.inEnd) {
+      incoming.style.transform = 'translate3d(0,0,0)';
+      incoming.style.opacity = '1';
+    }
+
+    if (outgoing) {
+      outgoing.style.transition = tr;
+      apply(outgoing, spec.outEnd);
+    }
+
+    setTimeout(function () {
+      if (outgoing && outgoing.parentNode) outgoing.parentNode.removeChild(outgoing);
+      incoming.style.transition = '';
+      incoming.style.zIndex = '';
+      busy = false;
+    }, spec.dur + 30);
+  }
+
+  // occasional notification, lives a few seconds then goes
+  var notif = document.getElementById('notif');
+  var notifOn = false;
+
+  function scheduleNotif() {
+    setTimeout(function () {
+      if (!started) { scheduleNotif(); return; }
+      notifOn = true;
+      notif.style.right = (28 + Math.random() * 26).toFixed(0) + 'px';
+      notif.classList.add('show');
+      setTimeout(function () {
+        notif.classList.remove('show');
+        notifOn = false;
+      }, 3200 + Math.random() * 3800);
+      scheduleNotif();
+    }, 9000 + Math.random() * 16000);
+  }
+  scheduleNotif();
+
+  // input
+  var sx = 0, sy = 0, tracking = false, moved = false;
+  var lastTap = 0;
+
+  function down(x, y) { sx = x; sy = y; tracking = true; moved = false; }
+
+  function up(x, y) {
+    if (!tracking) return;
+    tracking = false;
+    var dx = x - sx, dy = y - sy;
+
+    if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
+      next(dx < 0 ? 1 : -1);
+      lastTap = 0;
+      return;
+    }
+    if (Math.abs(dx) < 14 && Math.abs(dy) < 14) {
+      var now = Date.now();
+      if (!started) { begin(); lastTap = 0; return; }
+      if (now - lastTap < 320) { next(Math.random() < .5 ? 1 : -1); lastTap = 0; }
+      else { lastTap = now; }
+    }
+  }
+
+  document.addEventListener('touchstart', function (e) {
+    down(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive:true });
+
+  document.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+  }, { passive:false });
+
+  document.addEventListener('touchend', function (e) {
+    var t = e.changedTouches[0];
+    up(t.clientX, t.clientY);
+  }, { passive:true });
+
+  document.addEventListener('mousedown', function (e) { down(e.clientX, e.clientY); });
+  document.addEventListener('mouseup',   function (e) { up(e.clientX, e.clientY); });
+  document.addEventListener('dblclick',  function () { if (started) next(Math.random() < .5 ? 1 : -1); });
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // keyboard, for desktop poking
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft')  next(-1);
+    if (e.key === 'ArrowRight') next(1);
+    if (e.key === ' ')          next(Math.random() < .5 ? 1 : -1);
+  });
+})();
+</script>
+</body>
+</html>
