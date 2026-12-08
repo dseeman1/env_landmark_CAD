@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tilt Fluid</title>
+<style>
+  html,body{margin:0;height:100%;background:#fff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:-apple-system,system-ui,sans-serif;color:#4a5566}
+  canvas{display:block;width:100vw;height:100vh}
+  #hud{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0);padding:10px 14px;font-size:14px;pointer-events:none;}
+  #hud b{color:#222}
+  #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(255,255,255,.9);font-size:18px;text-align:center;padding:24px}
+  #start small{opacity:.7;margin-top:10px;font-size:13px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="start">Tap to start<small>Tilt to roll the ball. Keep tapping to add fluid, grow the ball,<br>add up to 10 small balls, and finally fill the box.</small></div>
+<script>
+(() => {
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const hud = document.getElementById('hud'), startEl = document.getElementById('start');
+let W, H, DPR;
+function resize(){ DPR = Math.min(window.devicePixelRatio||1, 2); W = innerWidth; H = innerHeight;
+  cv.width = W*DPR; cv.height = H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); }
+addEventListener('resize', resize); resize();
+
+const PAD = 12; // frame inset
+const G = 1400; // px/s^2 at 1g
+let grav = {x:0, y:G};          // gravity in screen space
+let shake = {x:0, y:0};         // container acceleration (px/s^2)
+let sensors = false;
+
+// ---------- sensors ----------
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+function onMotion(e){
+  const a = e.accelerationIncludingGravity; if(!a || a.x==null) return;
+  sensors = true;
+  const s = isIOS ? 1 : -1; // Android reports opposite sign
+  let gx = s*a.x, gy = -s*a.y;
+  const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  if (ang===90){ [gx,gy] = [-gy,gx]; } else if (ang===-90||ang===270){ [gx,gy] = [gy,-gx]; } else if (ang===180){ gx=-gx; gy=-gy; }
+  grav.x = gx/9.81*G; grav.y = gy/9.81*G;
+  const l = e.acceleration;
+  if (l && l.x!=null){
+    let sx = s*l.x, sy = -s*l.y;
+    if (ang===90){ [sx,sy] = [-sy,sx]; } else if (ang===-90||ang===270){ [sx,sy] = [sy,-sx]; } else if (ang===180){ sx=-sx; sy=-sy; }
+    // fluid feels the opposite of the container's acceleration; boost so shakes are visible
+    shake.x = -sx/9.81*G*1.6; shake.y = -sy/9.81*G*1.6;
+  }
+}
+async function enableSensors(){
+  try{
+    if (typeof DeviceMotionEvent!=='undefined' && typeof DeviceMotionEvent.requestPermission==='function'){
+      const r = await DeviceMotionEvent.requestPermission(); if (r!=='granted') return;
+    }
+    addEventListener('devicemotion', onMotion);
+  }catch(err){}
+}
+// desktop fallback: pointer position steers gravity
+addEventListener('pointermove', e => { if(sensors) return;
+  const dx = (e.clientX - W/2)/(W/2), dy = (e.clientY - H/2)/(H/2);
+  const m = Math.hypot(dx,dy)||1; grav.x = dx/m*G*Math.min(1,m*1.5); grav.y = dy/m*G*Math.min(1,m*1.5); });
+
+// ---------- ball ----------
+const BIG_R = 38, SMALL_R = 16, MAX_SMALL = 10;
+const BF = 2.0;     // fluid density / ball density: 2 means balls float half-submerged
+const DRAG = 2.5;   // extra damping while submerged
+const balls = [{x:0, y:0, vx:0, vy:0, r:BIG_R, fx:0, fy:0, frac:0}];
+function resetBall(){ const b = balls[0]; b.x = W/2; b.y = H/3; b.vx = b.vy = 0; }
+resetBall();
+
+// ---------- fluid: Position Based Fluids (Macklin & Mueller 2013) ----------
+// Each substep predicts positions, then iteratively nudges particles so local
+// density matches rest density. This keeps the fluid's volume nearly constant.
+let fluidOn = false, reIdx = 0;
+function setRe(){}
+let N = 0, h, px, py, ppx, ppy, vx, vy, lam;
+let RHO0 = 1, EPS = 1;
+const ITER = 3;          // solver iterations per substep (more = less compressible)
+const VISC = 0.015;      // XSPH viscosity, water-like
+const ST = 2500;         // surface tension strength (cohesion, px/s^2 scale)
+const MAXN = 48;
+const BUOY = 0.03;  // how hard waves shove the balls on contact
+let nbr, ncount;
+const Wk = (r2) => { const t = 1 - r2/(h*h); return t>0 ? t*t*t : 0; };            // poly6 shape
+const dW = (r) => { const t = 1 - r*r/(h*h); return t>0 ? -6*r/(h*h)*t*t : 0; };  // d/dr
+function addFluid(full){
+  const top = full ? PAD : PAD + (H-2*PAD)*0.36;   // first fill: about 60% of the box
+  if(!h){
+    const area = (W-2*PAD)*(H-PAD-top);
+    h = Math.max(14, Math.sqrt(area/1300)*2.0);
+    const sp0 = h*0.5;
+    // rest density and solver softening from the ideal lattice
+    let rho=0, gsum=0;
+    for(let a=-3;a<=3;a++) for(let b=-3;b<=3;b++){ const r=Math.hypot(a*sp0,b*sp0);
+      rho += Wk(r*r); if(r>0 && r<h){ const g=dW(r); gsum += g*g; } }
+    RHO0 = rho; EPS = 0.2*gsum/(RHO0*RHO0);
+  }
+  const sp = h*0.5*(full ? 0.9 : 1); // slight overfill on the final tap so no air gap is left
+  // occupancy of existing fluid, so new particles only go into empty space
+  const ow = Math.ceil(W/sp)+1, oh = Math.ceil(H/sp)+1, occ = new Uint8Array(ow*oh);
+  for(let i=0;i<N;i++){ const cx=(px[i]/sp)|0, cy=(py[i]/sp)|0;
+    for(let y=cy-1;y<=cy+1;y++) for(let x=cx-1;x<=cx+1;x++) if(x>=0&&y>=0&&x<ow&&y<oh) occ[y*ow+x]=1; }
+  const pts = [];
+  for (let y = H-PAD-sp*0.5; y > top; y -= sp)
+    for (let x = PAD+sp*0.5; x < W-PAD; x += sp){
+      if(occ[((y/sp)|0)*ow+((x/sp)|0)]) continue;
+      let inBall = false;
+      for(const bl of balls){ const dx=x-bl.x, dy=y-bl.y, rr=bl.r+h*0.25; if(dx*dx+dy*dy<rr*rr){ inBall=true; break; } }
+      if(!inBall) pts.push(x + (Math.random()-.5)*0.3, y);
+    }
+  const M = pts.length/2, NN = N + M;
+  const grow = (old, n, T) => { const a = new T(n); if(old) a.set(old.subarray(0, Math.min(old.length, n))); return a; };
+  px=grow(px,NN,Float32Array); py=grow(py,NN,Float32Array); ppx=grow(ppx,NN,Float32Array); ppy=grow(ppy,NN,Float32Array);
+  vx=grow(vx,NN,Float32Array); vy=grow(vy,NN,Float32Array); lam=new Float32Array(NN);
+  nbr = new Int32Array(NN*MAXN); ncount = new Int32Array(NN);
+  for(let k=0;k<M;k++){ px[N+k]=pts[2*k]; py[N+k]=pts[2*k+1]; ppx[N+k]=px[N+k]; ppy[N+k]=py[N+k]; }
+  N = NN;
+}
+let cellStart, cellNext, cellCount, gw, gh;
+function buildNeighbors(){
+  gw = Math.ceil(W/h)+1; gh = Math.ceil(H/h)+1;
+  if(!cellStart || cellStart.length !== gw*gh) cellStart = new Int32Array(gw*gh);
+  cellStart.fill(-1);
+  if(!cellCount || cellCount.length !== gw*gh) cellCount = new Uint16Array(gw*gh);
+  cellCount.fill(0);
+  if(!cellNext || cellNext.length !== N) cellNext = new Int32Array(N);
+  for(let i=0;i<N;i++){
+    const cx = Math.min(gw-1, Math.max(0, (px[i]/h)|0)), cy = Math.min(gh-1, Math.max(0, (py[i]/h)|0));
+    const c = cy*gw+cx; cellNext[i] = cellStart[c]; cellStart[c] = i; cellCount[c]++;
+  }
+  const h2 = h*h;
+  for(let i=0;i<N;i++){
+    let n=0; const base=i*MAXN;
+    const cx = Math.min(gw-1, Math.max(0,(px[i]/h)|0)), cy = Math.min(gh-1, Math.max(0,(py[i]/h)|0));
+    for(let y=Math.max(0,cy-1); y<=Math.min(gh-1,cy+1); y++)
+      for(let x=Math.max(0,cx-1); x<=Math.min(gw-1,cx+1); x++)
+        for(let j=cellStart[y*gw+x]; j!==-1; j=cellNext[j]){
+          if(j===i) continue; const dx=px[j]-px[i], dy=py[j]-py[i];
+          if(dx*dx+dy*dy<h2 && n<MAXN) nbr[base+n++]=j;
+        }
+    ncount[i]=n;
+  }
+}
+function confine(i){
+  const m = h*0.15;
+  if(px[i]<PAD+m) px[i]=PAD+m; else if(px[i]>W-PAD-m) px[i]=W-PAD-m;
+  if(py[i]<PAD+m) py[i]=PAD+m; else if(py[i]>H-PAD-m) py[i]=H-PAD-m;
+  for(let k=0;k<balls.length;k++){ const b=balls[k];
+    const dx=px[i]-b.x, dy=py[i]-b.y, br=b.r+h*0.2, d2=dx*dx+dy*dy;
+    if(d2<br*br && d2>1e-6){ const d=Math.sqrt(d2), push=br-d, nx=dx/d, ny=dy/d;
+      px[i]+=nx*push; py[i]+=ny*push; b.fx-=nx*push; b.fy-=ny*push; } }
+}
+function stepFluid(dt){
+  for(const b of balls){ b.fx = b.fy = 0; }
+  const ax = grav.x + shake.x, ay = grav.y + shake.y;
+  for(let i=0;i<N;i++){
+    vx[i]+=ax*dt; vy[i]+=ay*dt;
+    ppx[i]=px[i]; ppy[i]=py[i]; px[i]+=vx[i]*dt; py[i]+=vy[i]*dt; confine(i);
+  }
+  buildNeighbors();
+  for(let it=0; it<ITER; it++){
+    for(let i=0;i<N;i++){
+      let rho = Wk(0), gix=0, giy=0, g2=0; const base=i*MAXN;
+      for(let k=0;k<ncount[i];k++){ const j=nbr[base+k];
+        const dx=px[i]-px[j], dy=py[i]-py[j], r2=dx*dx+dy*dy; rho += Wk(r2);
+        const r=Math.sqrt(r2); if(r>1e-6){ const g=dW(r)/RHO0, ux=dx/r, uy=dy/r;
+          gix+=g*ux; giy+=g*uy; g2+=g*g; } }
+      const C = Math.max(rho/RHO0 - 1, 0); // only resist compression; free surface stays free
+      lam[i] = -C / (g2 + gix*gix + giy*giy + EPS);
+    }
+    for(let i=0;i<N;i++){
+      let dpx=0, dpy=0; const base=i*MAXN;
+      for(let k=0;k<ncount[i];k++){ const j=nbr[base+k];
+        const dx=px[i]-px[j], dy=py[i]-py[j], r=Math.hypot(dx,dy); if(r<1e-6) continue;
+        const s=(lam[i]+lam[j])*dW(r)/RHO0; dpx+=s*dx/r; dpy+=s*dy/r; }
+      px[i]+=dpx; py[i]+=dpy;
+    }
+    for(let i=0;i<N;i++) confine(i);
+  }
+  for(let i=0;i<N;i++){ vx[i]=(px[i]-ppx[i])/dt; vy[i]=(py[i]-ppy[i])/dt; }
+  // contact push from the fluid (waves shove the balls; heavier balls move less)
+  for(const b of balls){ const m = b.r/BIG_R; // contact scales with perimeter, so this keeps it fair across sizes
+    b.vx += b.fx*BUOY/dt*m; b.vy += b.fy*BUOY/dt*m; b.fx = b.fy = 0; }
+  // how submerged each ball is: sample a ring just outside it against the fluid grid.
+  // Samples beyond the walls are ignored, so a ball pressed into a wall still
+  // feels the fluid around it and floats free (this fixes the pinned-ball bug).
+  for(const b of balls){
+    let wet=0, valid=0; const R = b.r + h*0.6, S = 20;
+    for(let k=0;k<S;k++){ const a=k/S*6.2832, x=b.x+Math.cos(a)*R, y=b.y+Math.sin(a)*R;
+      if(x<PAD||x>W-PAD||y<PAD||y>H-PAD) continue; valid++;
+      const c = Math.min(gh-1,(y/h)|0)*gw + Math.min(gw-1,(x/h)|0);
+      if(cellCount[c]>=2) wet++; }
+    b.frac = valid ? wet/valid : 0;
+  }
+  // XSPH viscosity + surface tension (Akinci 2013 cohesion with surface correction)
+  const h6 = h*h*h*h*h*h/64;
+  for(let i=0;i<N;i++){
+    const base=i*MAXN, n=ncount[i]; let svx=0, svy=0;
+    const ci = 1.6 / (1 + n/12); // particles at the surface have fewer neighbours, so pull harder
+    for(let k=0;k<n;k++){ const j=nbr[base+k];
+      const dx=px[j]-px[i], dy=py[j]-py[i], r2=dx*dx+dy*dy, r=Math.sqrt(r2); if(r<1e-6) continue;
+      const w=Wk(r2); svx+=(vx[j]-vx[i])*w; svy+=(vy[j]-vy[i])*w;
+      const a=(h-r)*(h-r)*(h-r)*r*r*r, Ck=(r>h*0.5 ? a : 2*a-h6)/h6;
+      const f = ST*Ck*ci*dt; svx += f*dx/r/VISC; svy += f*dy/r/VISC;
+    }
+    vx[i]+=VISC*svx; vy[i]+=VISC*svy;
+    const sp=Math.hypot(vx[i],vy[i]), MAX=2500; if(sp>MAX){vx[i]*=MAX/sp; vy[i]*=MAX/sp;}
+  }
+}
+
+function stepBalls(dt){
+  const gx = grav.x+shake.x, gy = grav.y+shake.y, e = 0.8; // bounciness (1 = perfectly elastic)
+  for(const b of balls){
+    const f = fluidOn ? b.frac : 0;
+    const k = 1 - BF*f;               // gravity minus Archimedes buoyancy
+    b.vx += gx*k*dt; b.vy += gy*k*dt;
+    const damp = 1 - (fluidOn ? 0.18 + DRAG*f : 0.03)*dt;
+    b.vx *= damp; b.vy *= damp;
+    const sp = Math.hypot(b.vx,b.vy), MAX = 3000; if(sp>MAX){ b.vx*=MAX/sp; b.vy*=MAX/sp; }
+    b.x += b.vx*dt; b.y += b.vy*dt;
+    const r = b.r;
+    if(b.x<PAD+r){b.x=PAD+r; b.vx=Math.abs(b.vx)*e;}
+    if(b.x>W-PAD-r){b.x=W-PAD-r; b.vx=-Math.abs(b.vx)*e;}
+    if(b.y<PAD+r){b.y=PAD+r; b.vy=Math.abs(b.vy)*e;}
+    if(b.y>H-PAD-r){b.y=H-PAD-r; b.vy=-Math.abs(b.vy)*e;}
+  }
+  // ball-ball collisions, mass proportional to area
+  for(let i=0;i<balls.length;i++) for(let j=i+1;j<balls.length;j++){
+    const a=balls[i], c=balls[j], dx=c.x-a.x, dy=c.y-a.y, rr=a.r+c.r, d2=dx*dx+dy*dy;
+    if(d2>=rr*rr || d2<1e-6) continue;
+    const d=Math.sqrt(d2), nx=dx/d, ny=dy/d, ma=a.r*a.r, mc=c.r*c.r, tot=ma+mc;
+    const over=rr-d; a.x-=nx*over*mc/tot; a.y-=ny*over*mc/tot; c.x+=nx*over*ma/tot; c.y+=ny*over*ma/tot;
+    const rel=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny;
+    if(rel<0){ const jimp=-(1+e)*rel/(1/ma+1/mc);
+      a.vx-=jimp*nx/ma; a.vy-=jimp*ny/ma; c.vx+=jimp*nx/mc; c.vy+=jimp*ny/mc; }
+  }
+}
+
+// ---------- smooth fluid surface ----------
+const fc = document.createElement('canvas'), fctx = fc.getContext('2d');
+let field, img, FW, FH;
+const CS = 3; // px per field cell
+let fieldPrev = null, tmp = null;
+function splat(cx, cy, R2, rc){
+  const ix = cx|0, iy = cy|0;
+  for(let y=Math.max(0,iy-rc); y<=Math.min(FH-1,iy+rc); y++){
+    const dy = (y-cy)*CS, dy2 = dy*dy, row = y*FW;
+    for(let x=Math.max(0,ix-rc); x<=Math.min(FW-1,ix+rc); x++){
+      const dx = (x-cx)*CS, d2 = dx*dx+dy2;
+      if(d2<R2){ const q = 1-d2/R2; field[row+x] += q*q*q; }
+    }
+  }
+}
+function blur(src, dst, rad){ // separable box blur
+  const n = 2*rad+1;
+  for(let y=0;y<FH;y++){ const row=y*FW; let acc=0;
+    for(let x=-rad;x<=rad;x++) acc += src[row+Math.min(FW-1,Math.max(0,x))];
+    for(let x=0;x<FW;x++){ tmp[row+x]=acc/n;
+      acc += src[row+Math.min(FW-1,x+rad+1)] - src[row+Math.max(0,x-rad)]; } }
+  for(let x=0;x<FW;x++){ let acc=0;
+    for(let y=-rad;y<=rad;y++) acc += tmp[Math.min(FH-1,Math.max(0,y))*FW+x];
+    for(let y=0;y<FH;y++){ dst[y*FW+x]=acc/n;
+      acc += tmp[Math.min(FH-1,y+rad+1)*FW+x] - tmp[Math.max(0,y-rad)*FW+x]; } }
+}
+const TH = 0.5; // surface threshold
+function drawFluidSurface(){
+  const fw = Math.ceil(W/CS)+1, fh = Math.ceil(H/CS)+1;
+  if(fw!==FW || fh!==FH){ FW=fw; FH=fh; fc.width=FW; fc.height=FH;
+    field = new Float32Array(FW*FH); fieldPrev = new Float32Array(FW*FH); tmp = new Float32Array(FW*FH);
+    img = fctx.createImageData(FW,FH); }
+  field.fill(0);
+  const R = h*1.1, R2 = R*R, rc = Math.ceil(R/CS);
+  const L = PAD/CS, Rt = (W-PAD)/CS, B = (H-PAD)/CS, T = PAD/CS, rr = R/CS;
+  for(let i=0;i<N;i++){
+    const cx = px[i]/CS, cy = py[i]/CS;
+    splat(cx, cy, R2, rc);
+    // mirror particles across nearby walls so the fluid meets the walls squarely
+    if(cx-L<rr) splat(2*L-cx, cy, R2, rc);
+    if(Rt-cx<rr) splat(2*Rt-cx, cy, R2, rc);
+    if(B-cy<rr) splat(cx, 2*B-cy, R2, rc);
+    if(cy-T<rr) splat(cx, 2*T-cy, R2, rc);
+  }
+  blur(field, field, 2); blur(field, field, 2);
+  // gentle temporal smoothing hides particle-scale flicker at the surface
+  for(let k=0;k<field.length;k++){ const v = field[k]*0.6 + fieldPrev[k]*0.4; field[k]=v; fieldPrev[k]=v; }
+  const d = img.data, E = 0.08; // narrow anti-aliased edge
+  for(let k=0,p=0;k<field.length;k++,p+=4){
+    let a = (field[k]-(TH-E))/(2*E); a = a<0?0:a>1?1:a*a*(3-2*a);
+    d[p]=214; d[p+1]=218; d[p+2]=224; d[p+3]=a*255;
+  }
+  fctx.putImageData(img,0,0);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(PAD, PAD, W-2*PAD, H-2*PAD); ctx.clip(); // never draw outside the box
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(fc, 0, 0, FW*CS, FH*CS);
+  // crisp surface line via marching squares on the smoothed field
+  ctx.beginPath();
+  const f = field, lerp = (a,b) => (TH-a)/(b-a);
+  for(let y=0;y<FH-1;y++) for(let x=0;x<FW-1;x++){
+    const k=y*FW+x, a=f[k], b=f[k+1], c=f[k+FW+1], e=f[k+FW];
+    const m = (a>TH?1:0)|(b>TH?2:0)|(c>TH?4:0)|(e>TH?8:0);
+    if(m===0||m===15) continue;
+    const top=[(x+lerp(a,b))*CS, y*CS], right=[(x+1)*CS,(y+lerp(b,c))*CS],
+          bot=[(x+lerp(e,c))*CS,(y+1)*CS], left=[x*CS,(y+lerp(a,e))*CS];
+    const seg=(p,q)=>{ ctx.moveTo(p[0],p[1]); ctx.lineTo(q[0],q[1]); };
+    switch(m){
+      case 1: case 14: seg(left,top); break;
+      case 2: case 13: seg(top,right); break;
+      case 3: case 12: seg(left,right); break;
+      case 4: case 11: seg(right,bot); break;
+      case 6: case 9: seg(top,bot); break;
+      case 7: case 8: seg(left,bot); break;
+      case 5: seg(left,top); seg(right,bot); break;
+      case 10: seg(top,right); seg(left,bot); break;
+    }
+  }
+  ctx.lineWidth = 1.5; ctx.lineCap='round'; ctx.strokeStyle = '#8e98a6'; ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- render ----------
+function draw(){
+  ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H);
+  if(fluidOn) drawFluidSurface();
+  ctx.strokeStyle='#b8c4d4'; ctx.lineWidth=3; ctx.strokeRect(PAD-1.5,PAD-1.5,W-2*PAD+3,H-2*PAD+3);
+  ctx.lineCap='round'; ctx.strokeStyle='#000'; ctx.fillStyle='#ffffff';
+  for(const b of balls){
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r-1.5,0,6.283); ctx.fill();
+    ctx.setLineDash(b.r>SMALL_R ? [2,4] : [1.5,3]); ctx.lineWidth = b.r>SMALL_R ? 2.5 : 2; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  hud.innerHTML = fluidOn
+    ? ''
+    : `Tilt to roll the ball · tap to add fluid${sensors?'':' <span style="opacity:.6">(no tilt sensor yet)</span>'}`;
+}
+
+let last = performance.now();
+function loop(t){
+  let dt = Math.min(fluidOn ? 1/60 : 0.033, (t-last)/1000); last = t; // cap step so the fluid stays stable if frames drop
+  const sub = fluidOn ? 3 : 4, d = dt/sub;
+  for(let s=0;s<sub;s++){ stepBalls(d); if(fluidOn) stepFluid(d); }
+  shake.x *= 0.5; shake.y *= 0.5; // impulses fade if no new motion events
+  draw(); requestAnimationFrame(loop);
+}
+
+// ---------- input ----------
+let started = false, stage = 0;
+function addSmallBall(){
+  // find a free spot without touching any existing ball
+  let x=W/2, y=PAD+SMALL_R+4;
+  for(let t=0;t<60;t++){
+    const cx = PAD+SMALL_R+Math.random()*(W-2*PAD-2*SMALL_R), cy = PAD+SMALL_R+Math.random()*(H-2*PAD-2*SMALL_R);
+    if(balls.every(b => Math.hypot(b.x-cx,b.y-cy) > b.r+SMALL_R+2)){ x=cx; y=cy; break; }
+  }
+  balls.push({x, y, vx:0, vy:0, r:SMALL_R, fx:0, fy:0, frac:0});
+}
+function tap(e){
+  e.preventDefault();
+  if(!started){ started = true; startEl.style.display='none'; enableSensors(); return; }
+  stage++;
+  if(stage===1){ fluidOn = true; addFluid(false); return; }            // 2nd tap: fluid
+  if(stage===2){ const b = balls[0]; b.r = BIG_R*2;                      // 3rd tap: double the diameter
+    b.x = Math.min(W-PAD-b.r, Math.max(PAD+b.r, b.x)); b.y = Math.min(H-PAD-b.r, Math.max(PAD+b.r, b.y)); return; }
+  if(stage>=3 && stage<3+MAX_SMALL){ addSmallBall(); return; }          // 4th-13th tap: small balls
+  if(stage===3+MAX_SMALL){ addFluid(true); return; }                    // final tap: fill the box
+
+}
+addEventListener('pointerdown', tap, {passive:false});
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
