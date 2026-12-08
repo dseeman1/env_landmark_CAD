@@ -7,7 +7,7 @@
 <title>Tilt Fluid</title>
 <style>
   html,body{margin:0;height:100%;background:#fff;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:-apple-system,system-ui,sans-serif;color:#4a5566}
-  canvas{display:block;width:100vw;height:100vh}
+  canvas{display:block;position:fixed;left:50%;top:50%;transform-origin:50% 50%}
   #hud{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0);padding:10px 14px;font-size:14px;pointer-events:none;}
   #hud b{color:#222}
   #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(255,255,255,.9);font-size:18px;text-align:center;padding:24px}
@@ -22,10 +22,27 @@
 (() => {
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const hud = document.getElementById('hud'), startEl = document.getElementById('start');
-let W, H, DPR;
-function resize(){ DPR = Math.min(window.devicePixelRatio||1, 2); W = innerWidth; H = innerHeight;
-  cv.width = W*DPR; cv.height = H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); }
-addEventListener('resize', resize); resize();
+// The box is fixed to the phone itself, in portrait coordinates. When iOS rotates
+// the page, the canvas is counter-rotated so the box never changes size or shape.
+let W, H, DPR, frozen = false;
+function screenAngle(){
+  if (typeof window.orientation === 'number') return window.orientation;      // iOS: 90 = turned left
+  const a = (screen.orientation && screen.orientation.angle) || 0; return a > 180 ? a - 360 : a;
+}
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  if (!frozen) {                       // size is locked once the sim starts
+    W = Math.min(innerWidth, innerHeight); H = Math.max(innerWidth, innerHeight);
+    cv.width = W*DPR; cv.height = H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0);
+    cv.style.width = W+'px'; cv.style.height = H+'px';
+  }
+  // counter-rotate against the page rotation; also scale down if the toolbar ate some height
+  const ang = screenAngle(), land = Math.abs(ang) === 90;
+  const availW = land ? innerHeight : innerWidth, availH = land ? innerWidth : innerHeight;
+  const k = Math.min(1, availW/W, availH/H);
+  cv.style.transform = `translate(-50%,-50%) rotate(${-ang}deg) scale(${k})`;
+}
+addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 50)); resize();
 
 const PAD = 12; // frame inset
 const G = 1400; // px/s^2 at 1g
@@ -37,30 +54,42 @@ let sensors = false;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function onMotion(e){
   const a = e.accelerationIncludingGravity; if(!a || a.x==null) return;
-  sensors = true;
+  sensors = true; sensorState = 'on';
   const s = isIOS ? 1 : -1; // Android reports opposite sign
   let gx = s*a.x, gy = -s*a.y;
-  const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-  if (ang===90){ [gx,gy] = [-gy,gx]; } else if (ang===-90||ang===270){ [gx,gy] = [gy,-gx]; } else if (ang===180){ gx=-gx; gy=-gy; }
   grav.x = gx/9.81*G; grav.y = gy/9.81*G;
   const l = e.acceleration;
   if (l && l.x!=null){
     let sx = s*l.x, sy = -s*l.y;
-    if (ang===90){ [sx,sy] = [-sy,sx]; } else if (ang===-90||ang===270){ [sx,sy] = [sy,-sx]; } else if (ang===180){ sx=-sx; sy=-sy; }
     // fluid feels the opposite of the container's acceleration; boost so shakes are visible
     shake.x = -sx/9.81*G*1.6; shake.y = -sy/9.81*G*1.6;
   }
 }
-async function enableSensors(){
+// Fallback if only orientation (not motion) data arrives: gravity from the tilt angles.
+function onOrient(e){
+  if (sensors || e.beta == null) return;
+  const b = e.beta*Math.PI/180, g = e.gamma*Math.PI/180;
+  grav.x = Math.sin(g)*Math.cos(b)*G; grav.y = Math.sin(b)*G; sensorState = 'on (tilt only)';
+}
+let sensorState = 'not started';
+function enableSensors(){
+  // iOS only grants this from a completed tap (click/touchend), never from touch-down
+  const start = () => { addEventListener('devicemotion', onMotion); addEventListener('deviceorientation', onOrient);
+    sensorState = 'waiting for data';
+    setTimeout(() => { if (!sensors && sensorState === 'waiting for data')
+      sensorState = window.isSecureContext ? 'no data from this browser' : 'blocked: page must be opened over https'; }, 1500); };
   try{
     if (typeof DeviceMotionEvent!=='undefined' && typeof DeviceMotionEvent.requestPermission==='function'){
-      const r = await DeviceMotionEvent.requestPermission(); if (r!=='granted') return;
-    }
-    addEventListener('devicemotion', onMotion);
-  }catch(err){}
+      DeviceMotionEvent.requestPermission().then(r => {
+        if (r === 'granted') start(); else sensorState = 'denied (reload the page to be asked again)';
+      }).catch(() => { sensorState = window.isSecureContext ? 'permission request failed' : 'blocked: page must be opened over https'; });
+      if (typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function')
+        DeviceOrientationEvent.requestPermission().catch(()=>{});
+    } else start();
+  }catch(err){ sensorState = 'unavailable'; }
 }
-// desktop fallback: pointer position steers gravity
-addEventListener('pointermove', e => { if(sensors) return;
+// desktop fallback: mouse position steers gravity (mouse only, never touch)
+addEventListener('pointermove', e => { if(sensors || e.pointerType !== 'mouse') return;
   const dx = (e.clientX - W/2)/(W/2), dy = (e.clientY - H/2)/(H/2);
   const m = Math.hypot(dx,dy)||1; grav.x = dx/m*G*Math.min(1,m*1.5); grav.y = dy/m*G*Math.min(1,m*1.5); });
 
@@ -335,7 +364,8 @@ function draw(){
   ctx.setLineDash([]);
   hud.innerHTML = fluidOn
     ? ''
-    : `Tilt to roll the ball · tap to add fluid${sensors?'':' <span style="opacity:.6">(no tilt sensor yet)</span>'}`;
+    : `Tilt to roll the ball · tap to add fluid`;
+  if (!sensors && started) hud.innerHTML = `<span style="opacity:.75">Motion sensors: ${sensorState}</span>`;
 }
 
 let last = performance.now();
@@ -360,7 +390,7 @@ function addSmallBall(){
 }
 function tap(e){
   e.preventDefault();
-  if(!started){ started = true; startEl.style.display='none'; enableSensors(); return; }
+  if(!started){ started = true; frozen = true; startEl.style.display='none'; enableSensors(); return; }
   stage++;
   if(stage===1){ fluidOn = true; addFluid(false); return; }            // 2nd tap: fluid
   if(stage===2){ const b = balls[0]; b.r = BIG_R*2;                      // 3rd tap: double the diameter
@@ -369,7 +399,7 @@ function tap(e){
   if(stage===3+MAX_SMALL){ addFluid(true); return; }                    // final tap: fill the box
 
 }
-addEventListener('pointerdown', tap, {passive:false});
+addEventListener('click', tap);
 requestAnimationFrame(loop);
 })();
 </script>
