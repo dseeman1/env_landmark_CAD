@@ -7595,7 +7595,7 @@ addEventListener('resize', resize); resize();
 let last = performance.now(), frame = 0;
 step(0.001); readout();
 renderer.setAnimationLoop(now => {
-  { const sp = document.getElementById('splash'); if (sp && (sp.n = (sp.n || 0) + 1) > 5) { togglePanel(false); sp.remove(); } }   // the loading screen stays up for the first few frames
+  { const sp = document.getElementById('splash'); if (sp && (sp.n = (sp.n || 0) + 1) > 5) { togglePanel(false); sp.remove(); if (window.showConfig) showConfig(); } }   // the loading screen stays up for the first few frames, then the start-up settings
   // never step backwards: the first frame can be stamped before start-up finished
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   if (!paused) { const sp = +ui('speed').value, n = Math.max(2, Math.ceil(sp * 2)); for (let i = 0; i < n; i++) step(dt * sp / n, i === n - 1); }   // small steps at high speed
@@ -7610,6 +7610,73 @@ window._step = (n, dt) => { for (let i = 0; i < n; i++) step(dt, i === n - 1); r
 <script>
 (() => { const k = document.getElementById('keys'), b = document.getElementById('keysTog'); let m = true;
   const set = v => { m = v; k.classList.toggle('min', m); b.textContent = m ? '+' : '–'; try { localStorage.setItem('actionsMin', m ? '1' : '0'); } catch (e) {} }; set(m); b.onclick = () => set(!m); })();
+</script>
+<script>
+// start-up settings, shown once the loading screen goes: the vehicle to start in (pictured), and the weather (live NYC conditions, or chosen
+// by hand with a small picture of the chosen weather and light)
+window.showConfig = () => {
+  const $ = id => document.getElementById(id), opts = id => [...$(id).options].map(o => [o.value, o.text]);
+  const V = opts('ferries'), WX = opts('wx'), ENV = opts('env');
+  let vi = Math.max(0, V.findIndex(o => o[0] === $('ferries').value)), live = $('live').checked;
+  let wi = Math.max(0, WX.findIndex(o => o[0] === $('wx').value)), ei = Math.max(0, ENV.findIndex(o => o[0] === $('env').value));
+  const W = '<path d="M0 44 Q25 41 50 44 T100 44 V50 H0Z" fill="#3d5f74"/>';
+  const PIC = {                                                         // vehicle silhouettes, 100 x 50
+    nyc: W + '<path d="M8 36 L86 36 L94 28 L14 28Z" fill="#eef0f2"/><path d="M8 36 L86 36 L82 42 L10 42Z" fill="#1d2b62"/><path d="M20 28 L30 20 L70 20 L80 28Z" fill="#d6d9dc"/><rect x="30" y="22" width="40" height="3" rx="1.5" fill="#152030"/><path d="M42 20 L45 14 L58 14 L61 20Z" fill="#c9cdd1"/>',
+    mixed: W + '<path d="M12 36 L82 36 L90 28 L16 28Z" fill="#16181a"/><path d="M12 36 L82 36 L80 42 L14 42Z" fill="#16181a"/><path d="M15 31 h70" stroke="#667373" stroke-width="1"/><path d="M24 28 L32 20 L66 20 L74 28Z" fill="#f2f2ed"/><rect x="32" y="22" width="34" height="3" fill="#1a212b"/><path d="M30 20 L34 17 L64 17 L68 20Z" fill="#c7212e"/><path d="M38 17 v-4 h22 v4 M38 13 h22" stroke="#ededeb" stroke-width="1" fill="none"/>',   // the Circle Line boat: the water taxi's hull, black, white cabin, red roof
+    taxi: W + '<path d="M12 36 L82 36 L90 28 L16 28Z" fill="#f2c318"/><path d="M12 36 L82 36 L80 42 L14 42Z" fill="#f2c318"/><path d="M14 38 h66" stroke="#111" stroke-width="2" stroke-dasharray="3 3"/><path d="M24 28 L32 20 L66 20 L74 28Z" fill="#f4d34a"/><rect x="32" y="22" width="34" height="3" fill="#222"/>',
+    cg: W + '<path d="M6 36 L84 36 L95 27 L10 27Z" fill="#f4f4f2"/><path d="M6 36 L84 36 L81 42 L8 42Z" fill="#2a2e33"/><path d="M56 36 L62 27 L66 27 L60 36Z" fill="#c8202a"/><path d="M60 36 L66 27 L68 27 L62 36Z" fill="#2a5aa8"/><path d="M24 27 L30 16 L52 16 L56 27Z" fill="#e8e8e6"/><rect x="34" y="8" width="2" height="8" fill="#888"/><rect x="74" y="24" width="10" height="2" fill="#666"/>',
+    tug: W + '<path d="M18 36 L80 36 L88 28 L20 28Z" fill="#b8312a"/><path d="M18 36 L80 36 L78 42 L20 42Z" fill="#1c1c1c"/><rect x="34" y="18" width="24" height="10" fill="#efefe8"/><rect x="38" y="10" width="16" height="8" fill="#efefe8"/><rect x="40" y="12" width="12" height="3" fill="#222"/><rect x="62" y="14" width="6" height="14" fill="#222"/><rect x="62" y="14" width="6" height="3" fill="#b8312a"/>',
+    plane: W + '<path d="M14 24 Q50 18 86 23 L90 26 Q50 30 14 28Z" fill="#f2f2f0"/><path d="M26 22 L34 10 L38 10 L34 22Z" fill="#d23a2a"/><rect x="38" y="19" width="40" height="2.5" fill="#d8d8d4"/><path d="M50 28 L48 36 M70 28 L72 36" stroke="#888" stroke-width="1.5"/><rect x="34" y="36" width="50" height="3.5" rx="1.5" fill="#e8e8e4"/><circle cx="88" cy="25" r="3" fill="#555"/>',
+    fwtug: W + '<rect x="6" y="32" width="58" height="9" fill="#5a5048"/><rect x="10" y="27" width="50" height="5" fill="#3c3c40"/><path d="M64 34 L88 34 L94 30 L64 30Z" fill="#b8312a"/><rect x="70" y="22" width="12" height="8" fill="#eee"/><g stroke-width="1.4">' +
+      [[20, 12, '#ff5a6a'], [38, 8, '#ffd84a'], [52, 14, '#6ad0ff']].map(([x, y, c]) => [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M${x} ${y} l${(6 * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(6 * Math.sin(a * Math.PI / 180)).toFixed(1)}" stroke="${c}"/>`).join('')).join('') + '</g>' };
+  const SKY = { day: ['#9cc4e2', '#dfeaf2'], night: ['#0a1020', '#1c2a40'], golden: ['#e48a5a', '#f6d28a'] };
+  const scene = (wx, env) => {                                          // a small picture of the river with the chosen weather and light
+    const [s0, s1] = SKY[env] || SKY.day, dark = env === 'night', gray = wx === 'fog' || wx === 'heavy' || wx === 'storm';
+    let o = `<defs><linearGradient id="cs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${gray && !dark ? '#8e979e' : s0}"/><stop offset="1" stop-color="${gray && !dark ? '#c4c9cc' : s1}"/></linearGradient></defs>
+      <rect width="320" height="150" fill="url(#cs)"/>`;
+    if (env === 'day' && wx === 'calm') o += '<circle cx="262" cy="34" r="14" fill="#fff3c0"/>';
+    if (env === 'golden' && !gray) o += '<circle cx="250" cy="92" r="18" fill="#ffe2a0"/>';
+    if (dark) o += [[30, 20], [80, 34], [140, 14], [200, 28], [290, 18], [250, 40]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.2" fill="#dfe8ff"/>`).join('');
+    const bl = [[0, 70, 26], [26, 52, 20], [46, 80, 30], [76, 40, 16], [92, 62, 24], [116, 30, 14], [130, 74, 30], [160, 58, 22], [182, 86, 26], [208, 64, 30], [238, 50, 18], [256, 78, 28], [284, 60, 36]];
+    o += bl.map(([x, h, w]) => `<rect x="${x}" y="${104 - h}" width="${w}" height="${h}" fill="${dark ? '#151b26' : env === 'golden' ? '#7a5a5a' : '#7f8a94'}"/>` +
+      (dark ? Array.from({ length: Math.floor(h / 9) }, (_, r) => `<rect x="${x + 4}" y="${104 - h + 5 + r * 9}" width="${w - 8}" height="2" fill="#f2c26a" opacity="${0.35 + ((x + r) % 3) * 0.2}"/>`).join('') : '')).join('');
+    o += `<rect y="104" width="320" height="46" fill="${dark ? '#101824' : env === 'golden' ? '#b97a62' : '#5f7d90'}"/>`;
+    o += `<g transform="translate(110,96) scale(1.1)">${PIC.nyc.replace(W, '')}</g>`;
+    if (wx === 'storm') o += '<path d="M0 118 Q20 106 40 118 T80 118 T120 118 T160 118 T200 118 T240 118 T280 118 T320 118" stroke="#d8e2ea" stroke-width="2" fill="none"/>';
+    if (gray || wx === 'light') o += `<rect width="320" height="60" fill="${wx === 'storm' ? '#2a3038' : '#9aa2a8'}" opacity="${wx === 'storm' ? 0.75 : wx === 'heavy' ? 0.55 : 0.3}"/>`;
+    if (wx === 'fog') o += '<rect width="320" height="150" fill="#dde2e4" opacity="0.62"/><rect y="70" width="320" height="50" fill="#eef0f1" opacity="0.5"/>';
+    if (wx === 'light' || wx === 'heavy' || wx === 'storm') { const n = wx === 'light' ? 26 : 70; let r = ''; for (let k = 0; k < n; k++) { const x = (k * 53) % 330, y = (k * 37) % 150; r += `<path d="M${x} ${y} l-4 12" stroke="#cfd8e0" stroke-width="1" opacity="0.7"/>`; } o += r; }
+    if (wx === 'storm') o += '<path d="M200 10 L188 34 L198 34 L186 58 L210 28 L199 28 L208 10Z" fill="#fff6b0"/>';
+    return `<svg viewBox="0 0 320 150" width="320" height="150" style="border-radius:8px;display:block">${o}</svg>`; };
+  const icon = l => l ? '<svg viewBox="0 0 60 40" width="60" height="40"><path d="M2 38 V24 h6 v-8 h6 v12 h6 V10 h6 v28 h6 V18 h8 v20 h6 V22 h6 v16Z" fill="#9fb4c2"/><circle cx="50" cy="8" r="5" fill="#e04a3a"/><circle cx="50" cy="8" r="8" fill="none" stroke="#e04a3a" stroke-opacity="0.5"/></svg>'
+    : '<svg viewBox="0 0 60 40" width="60" height="40"><g stroke="#9fb4c2" stroke-width="3" stroke-linecap="round"><path d="M8 10 H52 M8 20 H52 M8 30 H52"/></g><circle cx="20" cy="10" r="4.5" fill="#7fb2d6"/><circle cx="40" cy="20" r="4.5" fill="#7fb2d6"/><circle cx="28" cy="30" r="4.5" fill="#7fb2d6"/></svg>';
+  const card = (sel, attr, inner, w = 118) => `<button ${attr} style="width:${w}px;display:inline-flex;flex-direction:column;align-items:center;gap:6px;margin:4px;padding:10px 6px;border-radius:10px;cursor:pointer;font:inherit;color:#d8dee2;background:${sel ? '#2c4658' : '#1c262d'};border:2px solid ${sel ? '#7fb2d6' : '#2e3a42'}">${inner}</button>`;
+  const arrow = (k, t) => `<button data-step="${k}" style="width:34px;height:34px;margin:0;padding:0;border-radius:17px;border:1px solid #3a4852;background:#1c262d;color:#d8dee2;font-size:20px;cursor:pointer">${t}</button>`;
+  const d = document.createElement('div'); d.id = 'config';
+  d.style.cssText = 'position:fixed;inset:0;z-index:9998;background:radial-gradient(ellipse at 50% 30%, #1a2a36, #0b1116);color:#d8dee2;display:flex;align-items:center;justify-content:center;font:14px system-ui,sans-serif;overflow:auto';
+  const draw = () => { d.innerHTML = `<div style="width:min(800px,94vw);padding:20px 0">
+    <div style="font-size:26px;margin-bottom:16px;letter-spacing:0.5px">East River Ferry Drive</div>
+    <div style="color:#9aa6ae;margin-bottom:4px">Start in</div>
+    <div style="display:flex;flex-wrap:wrap;margin:0 -4px">${V.map((o, k) => card(k === vi, `data-v="${k}"`, `<svg viewBox="0 0 100 50" width="96" height="48">${PIC[o[0]] || PIC.nyc}</svg><span style="font-size:12px">${o[1]}</span>`, 104)).join('')}</div>
+    <div style="color:#9aa6ae;margin:16px 0 4px">Weather</div>
+    <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+      <div style="display:flex;flex-direction:column;margin-left:-4px">${card(live, 'data-live="1"', icon(true) + '<span>Real-time NYC</span><span style="font-size:11px;color:#9aa6ae">weather and light as they are now</span>', 170)}${card(!live, 'data-live="0"', icon(false) + '<span>Manual</span><span style="font-size:11px;color:#9aa6ae">pick them yourself</span>', 170)}</div>
+      <div style="opacity:${live ? 0.35 : 1};pointer-events:${live ? 'none' : 'auto'}">${scene(WX[wi][0], ENV[ei][0])}
+        <div style="display:flex;align-items:center;gap:8px;margin-top:8px">${arrow('w:-1', '‹')}<b style="flex:1;text-align:center">${WX[wi][1]}</b>${arrow('w:1', '›')}</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px">${arrow('e:-1', '‹')}<b style="flex:1;text-align:center">${ENV[ei][1]}</b>${arrow('e:1', '›')}</div></div></div>
+    <div style="text-align:right;margin-top:20px"><button id="cfgGo" style="width:auto;display:inline-block;margin:0;padding:11px 34px;border-radius:8px;border:0;background:#7fb2d6;color:#0e1418;font:600 15px system-ui,sans-serif;cursor:pointer">Start</button></div></div>`; };
+  d.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.v) vi = +t.dataset.v;
+    else if (t.dataset.live) live = t.dataset.live === '1';
+    else if (t.dataset.step) { const [n, k] = t.dataset.step.split(':'); if (n === 'w') wi = (wi + +k + WX.length) % WX.length; else ei = (ei + +k + ENV.length) % ENV.length; }
+    else if (t.id === 'cfgGo') { const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('change')); };
+      if ($('ferries').value !== V[vi][0]) set('ferries', V[vi][0]);
+      if ($('live').checked !== live) { $('live').checked = live; $('live').dispatchEvent(new Event('change')); }
+      if (!live) { set('wx', WX[wi][0]); set('env', ENV[ei][0]); }
+      d.remove(); return; }
+    draw(); });
+  ['keydown', 'keyup'].forEach(ev => d.addEventListener(ev, e => e.stopPropagation()));
+  draw(); document.body.appendChild(d); };
 </script>
 </body>
 </html>
