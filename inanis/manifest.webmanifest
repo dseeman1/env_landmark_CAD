@@ -1,0 +1,9 @@
+{
+  "name": "Inanis",
+  "short_name": "Inanis",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff"
+}

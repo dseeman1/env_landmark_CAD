@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
+<title>Inanis</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Inanis">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body {
+    height:100%; width:100%; overflow:hidden;
+    background:#ffffff;
+    touch-action:none; overscroll-behavior:none;
+    -webkit-user-select:none; user-select:none;
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #stage {
+    position:fixed;
+    top:calc(92px + env(safe-area-inset-top));
+    bottom:calc(62px + env(safe-area-inset-bottom));
+    left:10px; right:10px;
+    overflow:hidden;
+    border-radius:4px;
+    background:#fff;
+    border:1px solid #e4e2de;
+    z-index:2;
+    will-change:transform;
+  }
+  #pull {
+    position:fixed; z-index:1;
+    top:calc(92px + env(safe-area-inset-top) + 16px);
+    left:50%; margin-left:-13px;
+    width:26px; height:26px; border-radius:50%;
+    background:#c9c6c0;
+    opacity:0; transform:scale(.4);
+    pointer-events:none;
+  }
+  #pull.go { animation:breathe 1.1s ease-in-out infinite; }
+
+  /* chrome */
+  .bar {
+    position:fixed; left:0; right:0; z-index:20;
+    background:#fbfaf8;
+    display:flex; align-items:center;
+    pointer-events:none;
+  }
+  #titlebar {
+    top:0; height:calc(38px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) 0 0;
+    background:#f6f4f1;
+    border-bottom:1px solid #e9e7e3;
+    justify-content:center;
+    z-index:22;
+  }
+  #titlebar span {
+    font-size:14px; font-weight:600;
+    letter-spacing:.3em; text-transform:uppercase;
+    color:#9b968e;
+  }
+  #top {
+    top:calc(38px + env(safe-area-inset-top));
+    height:54px;
+    padding:0 14px;
+    border-bottom:1px solid #e4e2de;
+    gap:10px;
+  }
+  #bottom {
+    bottom:0; height:calc(62px + env(safe-area-inset-bottom));
+    padding:0 26px env(safe-area-inset-bottom);
+    border-top:1px solid #e4e2de;
+    justify-content:space-between;
+  }
+  .blk { background:#dedbd6; border-radius:2px; }
+  .title { width:92px; height:9px; }
+  .sub   { width:46px; height:7px; background:#e8e6e2; }
+  .sq    { width:22px; height:22px; border-radius:3px; background:#e4e1dc; }
+  .tab   { width:24px; height:24px; border-radius:3px; background:#e0ddd8; }
+  .tab.on{ background:#c7c3bd; }
+  .spacer { flex:1; }
+
+  /* notification, positioned on an icon corner from script */
+  #notif {
+    position:fixed; z-index:30;
+    top:0; left:0;
+    width:10px; height:10px; border-radius:50%;
+    background:#e23b2e;
+    box-shadow:0 0 0 1.5px #fbfaf8;
+    opacity:0; transform:scale(.4);
+    transition:opacity .28s ease, transform .28s ease;
+    pointer-events:none;
+  }
+  #notif.show { opacity:1; transform:scale(1); }
+  #notif.show::after {
+    content:''; position:absolute; inset:0; border-radius:50%;
+    animation:ping 1.15s ease-in-out infinite;
+  }
+  @keyframes ping {
+    0%,100% { box-shadow:0 0 0 0 rgba(226,59,46,.42); }
+    70%     { box-shadow:0 0 0 7px rgba(226,59,46,0); }
+  }
+  /* tapped: quick swell, then gone */
+  #notif.ack {
+    opacity:0; transform:scale(1.9);
+    transition:opacity .32s ease, transform .32s cubic-bezier(.22,.61,.36,1);
+  }
+  #ring {
+    position:fixed; z-index:29; top:0; left:0;
+    width:10px; height:10px; border-radius:50%;
+    border:1.5px solid #e23b2e;
+    opacity:0; pointer-events:none;
+  }
+  #ring.go { animation:ring .5s cubic-bezier(.22,.61,.36,1) forwards; }
+  @keyframes ring {
+    0%   { opacity:.7; transform:scale(1); }
+    100% { opacity:0;  transform:scale(3.6); }
+  }
+
+  /* variable delay: placeholder bars shimmer while "loading" */
+  .blk, .sq { position:relative; overflow:hidden; }
+  .loading .blk::after, .loading .sq::after {
+    content:''; position:absolute; inset:0;
+    background:linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.55) 50%, rgba(255,255,255,0) 100%);
+    transform:translateX(-100%);
+    animation:shimmer 1s ease-in-out infinite;
+  }
+  @keyframes shimmer { to { transform:translateX(100%); } }
+
+  /* tabs: long press is cosmetic only */
+  .tab { transition:transform .22s cubic-bezier(.34,1.3,.64,1), filter .22s ease; }
+  .tab.held { transform:scale(.86); filter:brightness(.94); transition:transform .3s ease, filter .3s ease; }
+
+  .card {
+    position:absolute; inset:0;
+    will-change:transform, opacity;
+  }
+  /* rare card that slowly breathes */
+  .card.breath::after {
+    content:''; position:absolute; inset:0;
+    background:#ffffff; opacity:0;
+    animation:breath 4.2s ease-in-out infinite;
+  }
+  /* two-tone subtype: interference band at the seam, seam drifts */
+  .card.moire { overflow:hidden; }
+  .mo-rot   { position:absolute; left:-50%; top:-50%; width:200%; height:200%; }
+  .mo-drift { position:absolute; inset:0; animation:drift ease-in-out infinite alternate; }
+  .mo-a, .mo-b, .mo-band, .mo-band i { position:absolute; top:0; bottom:0; }
+  .mo-a { left:0; width:50%; }
+  .mo-b { left:50%; right:0; }
+  .mo-band { left:43%; width:14%; }
+  .mo-band i {
+    left:0; right:0; display:block;
+    -webkit-mask-image:linear-gradient(90deg, transparent, #000 35%, #000 65%, transparent);
+            mask-image:linear-gradient(90deg, transparent, #000 35%, #000 65%, transparent);
+  }
+  @keyframes drift { from { transform:translateX(-3.5%); } to { transform:translateX(3.5%); } }
+  @keyframes breath { 0%,100% { opacity:0; } 50% { opacity:.13; } }
+  /* loading screen */
+  #loader {
+    position:fixed; inset:0; background:#ffffff;
+    display:flex; align-items:center; justify-content:center;
+    flex-direction:column; gap:28px; z-index:50;
+    transition:opacity .5s ease;
+  }
+  #loader.gone { opacity:0; pointer-events:none; }
+  .pulse {
+    width:34px; height:34px; border-radius:50%;
+    background:#c9c6c0;
+    animation:breathe 1.6s ease-in-out infinite;
+  }
+  @keyframes breathe {
+    0%,100% { transform:scale(.72); opacity:.35; }
+    50%     { transform:scale(1);   opacity:.85; }
+  }
+  .hint {
+    font-size:12px; letter-spacing:.22em; text-transform:uppercase;
+    color:#b9b5ae; font-weight:500;
+    animation:fade 2.4s ease-in-out infinite;
+  }
+  @keyframes fade { 0%,100%{opacity:.3} 50%{opacity:.9} }
+</style>
+</head>
+<body>
+<div id="titlebar" class="bar"><span>Inanis</span></div>
+<div id="top" class="bar">
+  <div class="sq"></div>
+  <div>
+    <div class="blk title"></div>
+    <div class="blk sub" style="margin-top:6px"></div>
+  </div>
+  <div class="spacer"></div>
+  <div class="sq"></div>
+  <div class="sq"></div>
+</div>
+<div id="notif"></div>
+<div id="ring"></div>
+<div id="pull"></div>
+<div id="stage"></div>
+<div id="bottom" class="bar">
+  <div class="tab on"></div>
+  <div class="tab"></div>
+  <div class="tab"></div>
+  <div class="tab"></div>
+</div>
+<div id="loader">
+  <div class="pulse"></div>
+  <div class="hint">refresh</div>
+</div>
+
+<script>
+(function () {
+  var stage  = document.getElementById('stage');
+  var loader = document.getElementById('loader');
+  var started = false;
+  var busy = false;
+  var current = null;
+  var last = -1;
+
+  // desaturated CMYK-leaning palette, nothing neon, nothing teal-on-gray
+  var COLORS = [
+    '#a8b4c0', '#9fb0ad', '#b6ada0', '#c0a9ac',
+    '#aaa4b8', '#b8b49c', '#9eaab6', '#c2b4a6',
+    '#a4b2a8', '#b0a6b2', '#bdb8ae', '#99a6a8',
+    '#c4b2b0', '#a6aab4', '#b4bba9', '#ab9f9a',
+    '#8f9ca6', '#bfb6c0', '#aeb8b2', '#c6bdb2'
+  ];
+
+  // rare loud ones
+  var BRIGHTS = [
+    '#ff4f3a', '#ffd400', '#00d5c4', '#ff2f8e',
+    '#36ff6a', '#ff8a00', '#2f6bff', '#d400ff'
+  ];
+  var sinceBright = 0;
+  var sinceSplit = 0;
+  var sinceBreath = 0;
+
+  function moire() {
+    var a = COLORS[Math.floor(Math.random() * COLORS.length)];
+    var b;
+    do { b = COLORS[Math.floor(Math.random() * COLORS.length)]; } while (b === a);
+    var angles = [0, 90, 180, 270];
+    return { moire:true, a:a, b:b, deg:angles[Math.floor(Math.random() * angles.length)] };
+  }
+
+  function twoTone() {
+    // one in three two-tones is the drifting moire kind
+    if (Math.random() < 1/3) return moire();
+    var a = COLORS[Math.floor(Math.random() * COLORS.length)];
+    var b;
+    do { b = COLORS[Math.floor(Math.random() * COLORS.length)]; } while (b === a);
+    // one in four two-tones gets a loud half
+    if (Math.random() < 0.25) b = BRIGHTS[Math.floor(Math.random() * BRIGHTS.length)];
+
+    var angles = [0, 90, 180, 270, 45, 135];
+    var deg = angles[Math.floor(Math.random() * angles.length)];
+    var at = (38 + Math.random() * 24).toFixed(1) + '%';
+    return 'linear-gradient(' + deg + 'deg, ' + a + ' 0 ' + at + ', ' + b + ' ' + at + ' 100%)';
+  }
+
+  function pick() {
+    sinceBright++;
+    sinceSplit++;
+    sinceBreath++;
+    // breathing card, roughly 1 in 16, guaranteed by 34
+    if (sinceBreath > 34 || (sinceBreath > 6 && Math.random() < .06)) {
+      sinceBreath = 0;
+      var j;
+      do { j = Math.floor(Math.random() * COLORS.length); } while (j === last);
+      last = j;
+      return { color: COLORS[j], breath: true };
+    }
+    // two-tone, roughly 1 in 11, guaranteed by 22
+    if (sinceSplit > 22 || (sinceSplit > 4 && Math.random() < 0.09)) {
+      sinceSplit = 0;
+      last = -1;
+      return twoTone();
+    }
+    // roughly 1 in 11, guaranteed by 22
+    if (sinceBright > 22 || (sinceBright > 4 && Math.random() < 0.09)) {
+      sinceBright = 0;
+      return BRIGHTS[Math.floor(Math.random() * BRIGHTS.length)];
+    }
+    var i;
+    do { i = Math.floor(Math.random() * COLORS.length); } while (i === last);
+    last = i;
+    return COLORS[i];
+  }
+
+  function makeCard(color) {
+    var el = document.createElement('div');
+    el.className = 'card';
+    if (typeof color === 'object' && color.moire) {
+      el.className += ' moire';
+      var a = color.a, b = color.b;
+      var p1 = 2.6 + Math.random() * .6, p2 = p1 * (1.06 + Math.random() * .05);
+      var tilt = (Math.random() < .5 ? -1 : 1) * (1.5 + Math.random() * 2);
+      var dur = (9 + Math.random() * 7).toFixed(1);
+      el.innerHTML =
+        '<div class="mo-rot" style="transform:rotate(' + color.deg + 'deg)">' +
+          '<div class="mo-drift" style="animation-duration:' + dur + 's;animation-delay:-' + (Math.random() * dur).toFixed(1) + 's">' +
+            '<div class="mo-a" style="background:' + a + '"></div>' +
+            '<div class="mo-b" style="background:' + b + '"></div>' +
+            '<div class="mo-band">' +
+              '<i style="background:repeating-linear-gradient(90deg,' + a + ' 0 ' + (p1/2) + 'px,' + b + ' ' + (p1/2) + 'px ' + p1 + 'px)"></i>' +
+              '<i style="opacity:.55;transform:rotate(' + tilt + 'deg) scaleY(1.2);background:repeating-linear-gradient(90deg,' + a + ' 0 ' + (p2/2) + 'px,' + b + ' ' + (p2/2) + 'px ' + p2 + 'px)"></i>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      return el;
+    }
+    if (typeof color === 'object') {
+      el.className += ' breath';
+      color = color.color;
+    }
+    el.style.background = color;
+    return el;
+  }
+
+  // first card is white, already the body background
+  function begin() {
+    if (started) return;
+    started = true;
+    loader.classList.add('gone');
+    current = makeCard('#ffffff');
+    stage.appendChild(current);
+  }
+
+  // each transition describes a start state for the incoming card,
+  // an end state for the outgoing one, and which card sits on top
+  var EASE_OUT  = 'cubic-bezier(.22,.61,.36,1)';
+  var EASE_SOFT = 'cubic-bezier(.4,0,.2,1)';
+  var EASE_BACK = 'cubic-bezier(.34,1.3,.64,1)';
+
+  var TRANSITIONS = [
+    // classic push, outgoing drifts along behind
+    function (d) { return {
+      dur:420, ease:EASE_OUT,
+      inStart:{ t:'translate3d(' + (d*100) + '%,0,0)' },
+      outEnd:{ t:'translate3d(' + (d*-22) + '%,0,0)', o:0 }
+    }; },
+    // hard shove, outgoing fully leaves
+    function (d) { return {
+      dur:380, ease:EASE_OUT,
+      inStart:{ t:'translate3d(' + (d*100) + '%,0,0)' },
+      outEnd:{ t:'translate3d(' + (d*-100) + '%,0,0)' }
+    }; },
+    // outgoing flies off over the top, revealing a card already seated
+    function (d) { return {
+      dur:430, ease:EASE_OUT, outOnTop:true,
+      inStart:{ t:'scale(1.06)', o:1 },
+      outEnd:{ t:'translate3d(' + (d*-110) + '%,0,0) rotate(' + (d*-7) + 'deg)', o:0 }
+    }; },
+    // vertical, like a feed jump
+    function (d) { return {
+      dur:440, ease:EASE_SOFT,
+      inStart:{ t:'translate3d(0,' + (d>0?100:-100) + '%,0)' },
+      outEnd:{ t:'translate3d(0,' + (d>0?-24:24) + '%,0)', o:0 }
+    }; },
+    // plain crossfade
+    function () { return {
+      dur:500, ease:EASE_SOFT,
+      inStart:{ o:0 },
+      outEnd:{ o:0 }
+    }; },
+    // scale up out of nothing
+    function () { return {
+      dur:460, ease:EASE_BACK,
+      inStart:{ t:'scale(.82)', o:0 },
+      outEnd:{ t:'scale(1.08)', o:0 }
+    }; },
+    // iris: incoming grows from a circle in the middle
+    function () { return {
+      dur:520, ease:EASE_SOFT, clip:true,
+      inStart:{ c:'circle(0% at 50% 50%)' },
+      inEnd:{ c:'circle(130% at 50% 50%)' },
+      outEnd:{}
+    }; },
+    // wipe in from one edge, no movement of the colour itself
+    function (d) { return {
+      dur:460, ease:EASE_SOFT, clip:true,
+      inStart:{ c: d > 0 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' },
+      inEnd:{ c:'inset(0 0 0 0)' },
+      outEnd:{}
+    }; },
+    // slow drift, noticeably lazier than the rest
+    function (d) { return {
+      dur:760, ease:'cubic-bezier(.16,.84,.26,1)',
+      inStart:{ t:'translate3d(' + (d*60) + '%,0,0)', o:0 },
+      outEnd:{ t:'translate3d(' + (d*-10) + '%,0,0)', o:0 }
+    }; },
+    // quick snap, barely an animation at all
+    function (d) { return {
+      dur:170, ease:'linear',
+      inStart:{ t:'translate3d(' + (d*24) + '%,0,0)', o:0 },
+      outEnd:{ o:0 }
+    }; }
+  ];
+
+  var lastT = -1;
+  function pickTransition() {
+    var i;
+    do { i = Math.floor(Math.random() * TRANSITIONS.length); } while (i === lastT);
+    lastT = i;
+    return TRANSITIONS[i];
+  }
+
+  function apply(el, s) {
+    if (!s) return;
+    if (s.t !== undefined) el.style.transform = s.t;
+    if (s.o !== undefined) el.style.opacity = s.o;
+    if (s.c !== undefined) { el.style.clipPath = s.c; el.style.webkitClipPath = s.c; }
+  }
+
+  var queued = null;
+
+  function finish() {
+    busy = false;
+    if (queued !== null) { var q = queued; queued = null; next(q); }
+  }
+
+  var topBar = document.getElementById('top');
+  var sinceWait = 0;
+
+  // now and then the "feed" makes you wait
+  function next(dir, noWait) {
+    if (!started) { begin(); return; }
+    if (busy) { queued = dir; return; }
+    busy = true;
+    sinceWait++;
+    if (!noWait && sinceWait > 3 && Math.random() < .2) {
+      sinceWait = 0;
+      topBar.classList.add('loading');
+      setTimeout(function () {
+        topBar.classList.remove('loading');
+        run(dir);
+      }, 300 + Math.random() * 1200);
+      return;
+    }
+    run(dir);
+  }
+
+  function run(dir) {
+
+    var spec = pickTransition()(dir);
+    var incoming = makeCard(pick());
+    var outgoing = current;
+
+    apply(incoming, spec.inStart);
+    stage.appendChild(incoming);
+    if (spec.outOnTop && outgoing) {
+      outgoing.style.zIndex = '2';
+      incoming.style.zIndex = '1';
+    }
+    current = incoming;
+
+    void incoming.offsetWidth;
+
+    var tr = 'transform ' + spec.dur + 'ms ' + spec.ease +
+             ', opacity ' + spec.dur + 'ms ' + spec.ease +
+             ', clip-path ' + spec.dur + 'ms ' + spec.ease +
+             ', -webkit-clip-path ' + spec.dur + 'ms ' + spec.ease;
+
+    incoming.style.transition = tr;
+    apply(incoming, spec.inEnd || { t:'translate3d(0,0,0)', o:1 });
+    if (!spec.inEnd) {
+      incoming.style.transform = 'translate3d(0,0,0)';
+      incoming.style.opacity = '1';
+    }
+
+    if (outgoing) {
+      outgoing.style.transition = tr;
+      apply(outgoing, spec.outEnd);
+    }
+
+    setTimeout(function () {
+      if (outgoing && outgoing.parentNode) outgoing.parentNode.removeChild(outgoing);
+      incoming.style.transition = '';
+      incoming.style.zIndex = '';
+      finish();
+    }, spec.dur + 30);
+  }
+
+  // occasional notification, sits on an icon corner like a real badge
+  var notif = document.getElementById('notif');
+  var ring = document.getElementById('ring');
+  var anchors = document.querySelectorAll('#top .sq');
+  var anchor = null, notifShown = false, notifTimer = null;
+
+  function placeNotif() {
+    if (!anchor) return;
+    var r = anchor.getBoundingClientRect();
+    var x = Math.round(r.right - 5), y = Math.round(r.top - 6);
+    notif.style.left = ring.style.left = x + 'px';
+    notif.style.top  = ring.style.top  = y + 'px';
+  }
+  window.addEventListener('resize', placeNotif);
+  window.addEventListener('orientationchange', function () { setTimeout(placeNotif, 300); });
+
+  function scheduleNotif() {
+    clearTimeout(notifTimer);
+    notifTimer = setTimeout(function () {
+      if (!started) { scheduleNotif(); return; }
+      // mostly the icons on the right, sometimes the one on the left
+      anchor = Math.random() < .8
+        ? anchors[1 + Math.floor(Math.random() * (anchors.length - 1))]
+        : anchors[0];
+      placeNotif();
+      notif.classList.remove('ack');
+      notif.classList.add('show');
+      notifShown = true;
+      notifTimer = setTimeout(function () {
+        notif.classList.remove('show');
+        notifShown = false;
+        scheduleNotif();
+      }, 3200 + Math.random() * 3800);
+    }, 9000 + Math.random() * 16000);
+  }
+  scheduleNotif();
+
+  function hitNotif(x, y) {
+    if (!notifShown) return false;
+    var r = notif.getBoundingClientRect();
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    return Math.abs(x - cx) < 22 && Math.abs(y - cy) < 22;
+  }
+
+  function ackNotif() {
+    notifShown = false;
+    notif.classList.add('ack');
+    notif.classList.remove('show');
+    ring.classList.remove('go');
+    void ring.offsetWidth;
+    ring.classList.add('go');
+    setTimeout(function () { notif.classList.remove('ack'); }, 360);
+    scheduleNotif();
+  }
+
+  // tabs, long press squeezes it a little and nothing else
+  var tabs = document.querySelectorAll('#bottom .tab');
+  var holdTimer = null, heldTab = null, pressTab = null;
+
+  function tabAt(x, y) {
+    for (var i = 0; i < tabs.length; i++) {
+      var r = tabs[i].getBoundingClientRect();
+      if (x > r.left - 12 && x < r.right + 12 && y > r.top - 14 && y < r.bottom + 14) return tabs[i];
+    }
+    return null;
+  }
+
+  function cancelHold() {
+    clearTimeout(holdTimer); holdTimer = null; pressTab = null;
+  }
+
+  function releaseHeld() {
+    if (heldTab) { heldTab.classList.remove('held'); heldTab = null; }
+  }
+
+  // input
+  var pullEl = document.getElementById('pull');
+  var PULL_AT = 62;
+  var sx = 0, sy = 0, lx = 0, lt = 0, vx = 0;
+  var tracking = false, mode = null;   // null, 'h', 'v', 'x'
+  var peek = null, peekDir = 0, pullOff = 0;
+
+  function randDir() { return Math.random() < .5 ? 1 : -1; }
+  function px(el, x) { el.style.transform = 'translate3d(' + x + 'px,0,0)'; }
+
+  function down(x, y) {
+    if (started && hitNotif(x, y)) { tracking = false; ackNotif(); return; }
+    sx = x; sy = y; lx = x; lt = Date.now(); vx = 0;
+    tracking = true; mode = null;
+    cancelHold();
+    pressTab = started ? tabAt(x, y) : null;
+    if (pressTab) {
+      holdTimer = setTimeout(function () {
+        heldTab = pressTab; pressTab = null;
+        heldTab.classList.add('held');
+      }, 420);
+    }
+  }
+
+  function move(x, y) {
+    if (!tracking) return;
+    var dx = x - sx, dy = y - sy;
+    var now = Date.now();
+    if (now > lt) { vx = (x - lx) / (now - lt); lx = x; lt = now; }
+
+    if (heldTab) return;
+    if (mode === null) {
+      if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
+      cancelHold();
+      if (!started || busy) mode = 'x';
+      else if (Math.abs(dx) > Math.abs(dy)) mode = 'h';
+      else if (dy > 0) mode = 'v';
+      else mode = 'x';
+      if (mode === 'h' || mode === 'v') busy = true;
+    }
+
+    if (mode === 'h') dragH(dx);
+    if (mode === 'v') dragV(dy);
+  }
+
+  // horizontal: card rides the finger, the next one peeks in from the side
+  function dragH(dx) {
+    var w = stage.clientWidth;
+    var d = dx < 0 ? 1 : -1;
+    if (!peek) {
+      peek = makeCard(pick());
+      stage.appendChild(peek);
+    }
+    peekDir = d;
+    px(current, dx);
+    px(peek, d * w + dx);
+  }
+
+  function releaseH(dx) {
+    var w = stage.clientWidth;
+    var commit = peek && (Math.abs(dx) > w * .28 || (Math.abs(vx) > .45 && (vx < 0) === (peekDir > 0)));
+    var ease = 'cubic-bezier(.22,.61,.36,1)';
+    var dur = commit ? 300 : 260;
+    var out = current, inc = peek;
+    peek = null;
+    if (!inc) { finish(); return; }
+    out.style.transition = inc.style.transition = 'transform ' + dur + 'ms ' + ease;
+    if (commit) {
+      px(out, -peekDir * w);
+      px(inc, 0);
+    } else {
+      px(out, 0);
+      px(inc, peekDir * w);
+    }
+    setTimeout(function () {
+      if (commit) {
+        out.parentNode && out.parentNode.removeChild(out);
+        current = inc;
+        inc.style.transition = '';
+        inc.style.transform = 'translate3d(0,0,0)';
+      } else {
+        inc.parentNode && inc.parentNode.removeChild(inc);
+        out.style.transition = '';
+        out.style.transform = '';
+      }
+      finish();
+    }, dur + 30);
+  }
+
+  // vertical: pull the whole stage down to refresh
+  function dragV(dy) {
+    pullOff = dy > 0 ? 120 * (1 - Math.exp(-dy / 170)) : 0;
+    stage.style.transition = '';
+    stage.style.transform = 'translate3d(0,' + pullOff + 'px,0)';
+    var k = Math.min(1, pullOff / PULL_AT);
+    pullEl.style.transition = '';
+    pullEl.style.opacity = (k * .85).toFixed(2);
+    pullEl.style.transform = 'scale(' + (.4 + k * .6).toFixed(3) + ')';
+  }
+
+  function settleStage(ms) {
+    stage.style.transition = 'transform ' + ms + 'ms cubic-bezier(.22,.61,.36,1)';
+    stage.style.transform = 'translate3d(0,0,0)';
+    pullEl.classList.remove('go');
+    pullEl.style.transition = 'opacity ' + ms + 'ms ease, transform ' + ms + 'ms ease';
+    pullEl.style.opacity = '0';
+    pullEl.style.transform = 'scale(.4)';
+  }
+
+  function releaseV() {
+    if (pullOff < PULL_AT) {
+      settleStage(260);
+      setTimeout(finish, 280);
+      return;
+    }
+    stage.style.transition = 'transform 220ms cubic-bezier(.22,.61,.36,1)';
+    stage.style.transform = 'translate3d(0,56px,0)';
+    pullEl.style.opacity = '';
+    pullEl.style.transform = '';
+    pullEl.classList.add('go');
+    setTimeout(function () {
+      settleStage(320);
+      busy = false;
+      next(randDir(), true);
+    }, 450 + Math.random() * 650);
+  }
+
+  function up(x, y) {
+    if (!tracking) return;
+    tracking = false;
+    cancelHold();
+    if (heldTab) { releaseHeld(); return; }
+    var dx = x - sx, dy = y - sy;
+
+    if (mode === 'h') { releaseH(dx); return; }
+    if (mode === 'v') { releaseV(); return; }
+
+    // drag that started mid-transition: still counts as a swipe
+    if (mode === 'x' && started && Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
+      next(dx < 0 ? 1 : -1);
+      return;
+    }
+    // tap
+    if (mode === null) {
+      if (!started) { begin(); return; }
+      next(randDir());
+    }
+  }
+
+  document.addEventListener('touchstart', function (e) {
+    down(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive:true });
+
+  document.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    move(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive:false });
+
+  document.addEventListener('touchend', function (e) {
+    var t = e.changedTouches[0];
+    up(t.clientX, t.clientY);
+  }, { passive:true });
+
+  document.addEventListener('touchcancel', function (e) {
+    var t = e.changedTouches[0];
+    up(sx, sy);
+  }, { passive:true });
+
+  // mouse, skipped when it is the synthetic copy of a touch
+  var lastTouch = 0;
+  document.addEventListener('touchend', function () { lastTouch = Date.now(); }, { passive:true });
+  function fromTouch() { return Date.now() - lastTouch < 600; }
+  document.addEventListener('mousedown', function (e) { if (!fromTouch()) down(e.clientX, e.clientY); });
+  document.addEventListener('mousemove', function (e) { if (!fromTouch()) move(e.clientX, e.clientY); });
+  document.addEventListener('mouseup',   function (e) { if (!fromTouch()) up(e.clientX, e.clientY); });
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // keyboard, for desktop poking
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft')  next(-1);
+    if (e.key === 'ArrowRight') next(1);
+    if (e.key === ' ')          next(Math.random() < .5 ? 1 : -1);
+  });
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
